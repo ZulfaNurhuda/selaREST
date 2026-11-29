@@ -1,0 +1,21 @@
+version: "3"
+
+tasks:
+  lint:
+    cmds:
+      - golangci-lint run ./...
+      - npx --yes @redocly/cli lint api/openapi/core.yaml
+
+  test:
+    cmds:
+      - go test ./... -race -count=1
+
+  build:
+    cmds:
+      - go build -trimpath -o bin/core ./cmd/core
+
+  ci:
+    cmds:
+      - task: lint
+      - task: test
+      - task: build

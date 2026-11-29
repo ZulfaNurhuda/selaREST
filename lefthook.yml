@@ -1,0 +1,22 @@
+pre-commit:
+  parallel: true
+  commands:
+    go-format:
+      glob: "*.go"
+      run: golangci-lint fmt {staged_files}
+      stage_fixed: true
+    go-lint:
+      glob: "*.go"
+      run: task lint
+
+commit-msg:
+  commands:
+    conventional:
+      run: |
+        grep -Eq '^(feat|fix|chore|docs|test|refactor|perf|ci|build)(\([a-z0-9-]+\))?!?: .{3,}' {1} || {
+          echo "Pesan commit harus berformat: tipe(ruang-lingkup): ringkasan"; exit 1; }
+
+pre-push:
+  commands:
+    go-test:
+      run: task test

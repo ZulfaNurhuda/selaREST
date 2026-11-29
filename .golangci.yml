@@ -1,0 +1,46 @@
+version: "2"
+run:
+  go: "1.27"
+  tests: true
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+    - staticcheck
+    - ineffassign
+    - unused
+    - revive
+    - gosec
+    - bodyclose
+    - noctx
+    - errorlint
+    - gocritic
+    - depguard
+    - sqlclosecheck
+    - rowserrcheck
+    - unconvert
+    - misspell
+    - nilerr
+  settings:
+    depguard:
+      rules:
+        domain-tidak-boleh-auth:
+          files: ["**/internal/domain/**"]
+          deny:
+            - pkg: github.com/zulfanurhuda/selarest-core/internal/auth
+              desc: domain hanya boleh memakai internal/authapi
+        auth-tidak-boleh-domain:
+          files: ["**/internal/auth/**"]
+          deny:
+            - pkg: github.com/zulfanurhuda/selarest-core/internal/domain
+              desc: auth tidak boleh mengimpor domain
+    gosec:
+      excludes: [G104]
+  exclusions:
+    generated: strict
+    paths: [internal/gen]
+formatters:
+  enable: [gofmt, goimports]
+  exclusions:
+    generated: strict
