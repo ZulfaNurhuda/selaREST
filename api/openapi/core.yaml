@@ -1,0 +1,705 @@
+openapi: 3.0.3
+info:
+  title: selaREST core API
+  version: "1.0.0"
+  description: >
+    Service inti pendamping wellbeing harian. Bagian ini memuat modul auth
+    (identitas, token, API key). Modul domain ditambahkan pada paket kerja
+    berikutnya.
+servers:
+  - url: /api/v1
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Status service
+      security: []
+      responses:
+        "200":
+          description: Service sehat
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, service, time]
+                properties:
+                  status: { type: string, example: ok }
+                  service: { type: string }
+                  time: { type: string, format: date-time }
+        "503":
+          $ref: "#/components/responses/UpstreamUnavailable"
+
+  /clients:
+    post:
+      operationId: registerClient
+      summary: Daftar API key mandiri (tier basic)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, contact]
+              properties:
+                name: { type: string }
+                contact: { type: string }
+      responses:
+        "201":
+          description: Key berhasil dibuat (tampil sekali)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string }
+                  key: { type: string }
+                  tier: { type: string, example: basic }
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /auth/register:
+    post:
+      operationId: registerUser
+      summary: Daftar pengguna baru
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, display_name]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, minLength: 10, maxLength: 128 }
+                display_name: { type: string, minLength: 1, maxLength: 50 }
+      responses:
+        "201":
+          $ref: "#/components/responses/TokenPair"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /auth/login:
+    post:
+      operationId: loginUser
+      summary: Login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        "200":
+          $ref: "#/components/responses/TokenPair"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /auth/refresh:
+    post:
+      operationId: refreshToken
+      summary: Rotasi refresh token, access token baru
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token: { type: string }
+      responses:
+        "200":
+          $ref: "#/components/responses/TokenPair"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /auth/logout:
+    post:
+      operationId: logoutUser
+      summary: Mencabut refresh token (idempoten)
+      security:
+        - bearer: []
+      x-scope: user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token: { type: string }
+      responses:
+        "204": { description: Berhasil logout }
+
+  /auth/token/exchange:
+    post:
+      operationId: exchangeToken
+      summary: Menukar token untuk aud lain
+      security:
+        - bearer: []
+      x-scope: user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [aud, scope]
+              properties:
+                aud: { type: string }
+                scope: { type: string }
+      responses:
+        "200":
+          description: Token hasil tukar
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  access_token: { type: string }
+                  token_type: { type: string, example: Bearer }
+                  expires_in: { type: integer }
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /me:
+    get:
+      operationId: getMe
+      summary: Profil pengguna
+      security:
+        - bearer: []
+      x-scope: user
+      responses:
+        "200":
+          description: Profil
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  display_name: { type: string }
+                  email: { type: string }
+    delete:
+      operationId: deleteMe
+      summary: Hapus akun dan seluruh datanya
+      security:
+        - bearer: []
+      x-scope: user
+      responses:
+        "204": { description: Akun terhapus }
+        "503":
+          $ref: "#/components/responses/UpstreamUnavailable"
+
+  /checkins:
+    post:
+      operationId: upsertCheckin
+      summary: Buat atau perbarui check-in harian
+      security:
+        - bearer: []
+      x-scope: user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mood, energy, sleep, stress]
+              properties:
+                date: { type: string, format: date }
+                mood: { type: integer, minimum: 1, maximum: 5 }
+                energy: { type: integer, minimum: 1, maximum: 5 }
+                sleep: { type: integer, minimum: 1, maximum: 5 }
+                stress: { type: integer, minimum: 1, maximum: 5 }
+                note: { type: string, maxLength: 280 }
+      responses:
+        "200": { $ref: "#/components/responses/Checkin" }
+        "201": { $ref: "#/components/responses/Checkin" }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+    get:
+      operationId: listCheckins
+      summary: Daftar check-in dalam rentang tanggal
+      security:
+        - bearer: []
+      x-scope: user
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date } }
+      responses:
+        "200":
+          description: Daftar check-in
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/CheckinItem" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /wellbeing/trend:
+    get:
+      operationId: getWellbeingTrend
+      summary: Rata-rata, streak, dan penanda tren
+      security:
+        - bearer: []
+      x-scope: user
+      parameters:
+        - { name: days, in: query, schema: { type: integer, minimum: 3, maximum: 31, default: 7 } }
+      responses:
+        "200":
+          description: Ringkasan tren
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  days: { type: array, items: { $ref: "#/components/schemas/CheckinItem" } }
+                  averages: { type: object }
+                  streak: { type: integer }
+                  flags: { type: array, items: { type: string } }
+
+  /health-topics:
+    get:
+      operationId: listHealthTopics
+      summary: Daftar topik literasi kesehatan
+      security:
+        - {}
+        - apiKey: []
+      parameters:
+        - { name: category, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Daftar topik
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/TopicSummary" } }
+
+  /health-topics/{id}:
+    get:
+      operationId: getHealthTopic
+      summary: Detail topik literasi kesehatan
+      security:
+        - {}
+        - apiKey: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Detail topik
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TopicDetail" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /literacy/recommendations:
+    get:
+      operationId: getLiteracyRecommendations
+      summary: Topik yang disarankan untuk pengguna
+      security:
+        - bearer: []
+      x-scope: user
+      responses:
+        "200":
+          description: Daftar rekomendasi
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        topic_id: { type: string }
+                        title: { type: string }
+                        summary: { type: string }
+                        score: { type: integer }
+                        reason: { type: string }
+
+  /literacy/progress:
+    post:
+      operationId: markTopicProgress
+      summary: Tandai topik selesai dibaca
+      security:
+        - bearer: []
+      x-scope: user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [topic_id]
+              properties:
+                topic_id: { type: string }
+      responses:
+        "204": { description: Ditandai selesai }
+        "404": { $ref: "#/components/responses/NotFound" }
+    get:
+      operationId: listTopicProgress
+      summary: Daftar topik yang sudah dibaca
+      security:
+        - bearer: []
+      x-scope: user
+      responses:
+        "200":
+          description: Daftar progres
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        topic_id: { type: string }
+                        completed_at: { type: string, format: date-time }
+
+  /literacy/results:
+    post:
+      operationId: saveQuizResult
+      summary: Simpan hasil kuis
+      security:
+        - bearer: []
+      x-scope: user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [topic_id, score, total, attempt_ref]
+              properties:
+                topic_id: { type: string }
+                score: { type: integer, minimum: 0 }
+                total: { type: integer, minimum: 1 }
+                attempt_ref: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/QuizResult" }
+        "201": { $ref: "#/components/responses/QuizResult" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+    get:
+      operationId: listQuizResults
+      summary: Riwayat hasil kuis
+      security:
+        - bearer: []
+      x-scope: user
+      parameters:
+        - { name: topic_id, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Daftar hasil kuis
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/QuizResultItem" }
+
+  /bookmarks:
+    get:
+      operationId: listBookmarks
+      summary: Daftar bintang
+      security:
+        - bearer: []
+      x-scope: user
+      responses:
+        "200":
+          description: Daftar bintang
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/BookmarkItem" }
+    post:
+      operationId: addBookmark
+      summary: Tambah bintang
+      security:
+        - bearer: []
+      x-scope: user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [source, ref]
+              properties:
+                source: { type: string, enum: [tourism] }
+                ref: { type: string, minLength: 1, maxLength: 100 }
+      responses:
+        "200": { $ref: "#/components/responses/Bookmark" }
+        "201": { $ref: "#/components/responses/Bookmark" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /facilities/nearby:
+    get:
+      operationId: listNearbyFacilities
+      summary: Fasilitas kesehatan terdekat
+      security:
+        - {}
+        - apiKey: []
+      parameters:
+        - { name: lat, in: query, required: true, schema: { type: number } }
+        - { name: lon, in: query, required: true, schema: { type: number } }
+        - { name: radius_km, in: query, schema: { type: number, default: 10, maximum: 50 } }
+        - { name: type, in: query, schema: { type: string, enum: [hospital, clinic, puskesmas, doctor] } }
+      responses:
+        "200":
+          description: Daftar faskes terdekat
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { type: object } }
+                  partial: { type: boolean }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+
+  /facilities/access-score:
+    get:
+      operationId: getFacilitiesAccessScore
+      summary: Skor akses faskes di satu titik
+      security:
+        - {}
+        - apiKey: []
+      parameters:
+        - { name: lat, in: query, required: true, schema: { type: number } }
+        - { name: lon, in: query, required: true, schema: { type: number } }
+      responses:
+        "200":
+          description: Skor akses
+          content:
+            application/json:
+              schema: { type: object }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+
+  /visit-readiness:
+    get:
+      operationId: getVisitReadiness
+      summary: Panduan kunjungan sehat untuk satu titik (umum, anonim)
+      security:
+        - {}
+        - apiKey: []
+      parameters:
+        - { name: lat, in: query, required: true, schema: { type: number } }
+        - { name: lon, in: query, required: true, schema: { type: number } }
+        - { name: date, in: query, schema: { type: string, format: date } }
+        - { name: activity, in: query, schema: { type: string, enum: [hiking, beach, city] } }
+      responses:
+        "200":
+          description: Panduan kunjungan
+          content:
+            application/json:
+              schema: { type: object }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /me/visit-readiness:
+    get:
+      operationId: getMyVisitReadiness
+      summary: Panduan kunjungan sehat personal
+      security:
+        - bearer: []
+      x-scope: user
+      parameters:
+        - { name: lat, in: query, required: true, schema: { type: number } }
+        - { name: lon, in: query, required: true, schema: { type: number } }
+        - { name: date, in: query, schema: { type: string, format: date } }
+        - { name: activity, in: query, schema: { type: string, enum: [hiking, beach, city] } }
+      responses:
+        "200":
+          description: Panduan kunjungan personal
+          content:
+            application/json:
+              schema: { type: object }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /bookmarks/{id}:
+    delete:
+      operationId: deleteBookmark
+      summary: Hapus bintang
+      security:
+        - bearer: []
+      x-scope: user
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Bintang terhapus }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+components:
+  securitySchemes:
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            details:
+              type: array
+              items:
+                type: object
+                properties:
+                  field: { type: string }
+                  issue: { type: string }
+    CheckinItem:
+      type: object
+      properties:
+        date: { type: string, format: date }
+        mood: { type: integer }
+        energy: { type: integer }
+        sleep: { type: integer }
+        stress: { type: integer }
+    TopicSummary:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string }
+        summary: { type: string }
+        category: { type: string }
+        est_read_min: { type: integer }
+        version: { type: integer }
+    TopicDetail:
+      allOf:
+        - $ref: "#/components/schemas/TopicSummary"
+        - type: object
+          properties:
+            body_md: { type: string }
+            risk_codes: { type: array, items: { type: string } }
+    QuizResultItem:
+      type: object
+      properties:
+        id: { type: string }
+        topic_id: { type: string }
+        score: { type: integer }
+        total: { type: integer }
+        attempt_ref: { type: string }
+        taken_at: { type: string, format: date-time }
+    BookmarkItem:
+      type: object
+      properties:
+        id: { type: string }
+        source: { type: string }
+        ref: { type: string }
+        created_at: { type: string, format: date-time }
+  responses:
+    TokenPair:
+      description: Pasangan token
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              access_token: { type: string }
+              refresh_token: { type: string }
+              token_type: { type: string, example: Bearer }
+              expires_in: { type: integer }
+              user:
+                type: object
+                properties:
+                  display_name: { type: string }
+    InvalidRequest:
+      description: Permintaan tidak valid
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unauthorized:
+      description: Tidak terotentikasi
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Forbidden:
+      description: Tidak diizinkan
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Conflict:
+      description: Konflik data
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    RateLimited:
+      description: Terlalu banyak permintaan
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    UpstreamUnavailable:
+      description: Layanan tidak tersedia
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: Tidak ditemukan
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unprocessable:
+      description: Tidak bisa diproses
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Checkin:
+      description: Check-in tersimpan
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/CheckinItem"
+              - type: object
+                properties:
+                  id: { type: string }
+                  note: { type: string, nullable: true }
+                  created_at: { type: string, format: date-time }
+                  updated_at: { type: string, format: date-time }
+    QuizResult:
+      description: Hasil kuis tersimpan
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/QuizResultItem" }
+    Bookmark:
+      description: Bintang tersimpan
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/BookmarkItem" }
