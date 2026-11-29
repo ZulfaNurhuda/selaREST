@@ -1,0 +1,42 @@
+# Binaries
+/bin/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Tests, coverage, profiles
+*.test
+*.out
+coverage.*
+*.coverprofile
+profile.cov
+
+# Go workspace and vendor
+go.work
+go.work.sum
+/vendor/
+
+# Local data
+/data/
+*.db
+*.db-wal
+*.db-shm
+
+# Environment and logs
+.env
+.env.*
+!.env.example
+*.log
+
+# Editor and OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Local tooling
+.claude/
+.code-review-graph/
+.impeccable/
