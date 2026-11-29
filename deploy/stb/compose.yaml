@@ -1,0 +1,27 @@
+name: selarest
+services:
+  core:
+    build:
+      context: ../..
+      args:
+        GIT_SHA: ${GIT_SHA:-dev}
+    image: selarest-core:${TAG:-latest}
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "127.0.0.1:${HOST_PORT:-8081}:8080"
+    volumes:
+      - core-data:/data
+    mem_limit: 160m
+    cpus: 1.0
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+volumes:
+  core-data:
