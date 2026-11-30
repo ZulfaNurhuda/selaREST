@@ -29,12 +29,13 @@ type FacilitiesService struct {
 // defaultFetchBudget harus di bawah WriteTimeout server (30 detik).
 const defaultFetchBudget = 15 * time.Second
 
+// NewFacilitiesService merakit layanan fasilitas dan kunjungan.
 func NewFacilitiesService(repo *Repo, weather *WeatherClient, overpass *OverpassClient, routing *RoutingClient, cellTTL time.Duration) *FacilitiesService {
 	return &FacilitiesService{repo: repo, weather: weather, overpass: overpass, routing: routing, cellTTL: cellTTL, budget: defaultFetchBudget}
 }
 
 // WarmCells mengambil data fasilitas di sekitar satu titik lebih dulu, dipakai oleh
-// perintah operasional untuk "memanaskan" cache daerah tertentu sebelum demo atau
+// perintah manual untuk "memanaskan" cache daerah tertentu sebelum demo atau
 // sebelum lonjakan trafik yang diperkirakan, supaya pengguna pertama tidak menunggu
 // panggilan Overpass yang lambat. Berbeda dari jalur HTTP, ia menunggu sampai selesai.
 func (s *FacilitiesService) WarmCells(ctx context.Context, lat, lon, radiusKm float64) (partial bool) {
@@ -129,6 +130,7 @@ func facilityRowFromRaw(f RawFacility, typ string) FacilityRow {
 	}
 }
 
+// NearbyFacility adalah fasilitas di sekitar suatu titik.
 type NearbyFacility struct {
 	ID           string
 	Name         string

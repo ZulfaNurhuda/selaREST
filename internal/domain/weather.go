@@ -27,6 +27,7 @@ type weatherCacheEntry struct {
 	expires time.Time
 }
 
+// NewWeatherClient membuat klien cuaca.
 func NewWeatherClient(baseURL, userAgent string, ttl time.Duration) *WeatherClient {
 	return &WeatherClient{
 		baseURL:   baseURL,
@@ -59,16 +60,16 @@ func (c *WeatherClient) Forecast(ctx context.Context, lat, lon float64, date str
 	url := fmt.Sprintf(
 		"%s/forecast?latitude=%f&longitude=%f&daily=temperature_2m_max,precipitation_probability_max&timezone=Asia%%2FJakarta&start_date=%s&end_date=%s",
 		c.baseURL, lat, lon, date, date)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil) //nolint:gosec // G704: alamat dasar berasal dari konfigurasi
 	if err != nil {
 		return Weather{}, err
 	}
 	req.Header.Set("User-Agent", c.userAgent)
-	resp, err := c.http.Do(req)
+	resp, err := c.http.Do(req) //nolint:gosec // G704: alamat dasar berasal dari konfigurasi
 	if err != nil {
 		return Weather{}, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return Weather{}, fmt.Errorf("open-meteo status %d", resp.StatusCode)
 	}

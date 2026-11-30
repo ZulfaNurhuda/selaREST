@@ -11,9 +11,9 @@ import (
 
 func TestRequireUserRejectsAnonymous(t *testing.T) {
 	called := false
-	h := RequireUser(func(w http.ResponseWriter, r *http.Request) { called = true })
+	h := RequireUser(func(http.ResponseWriter, *http.Request) { called = true })
 
-	req := httptest.NewRequest("GET", "/x", nil) // tanpa Principal di context = anon
+	req := httptest.NewRequestWithContext(context.Background(), "GET", "/x", nil) // tanpa Principal di context = anon
 	rec := httptest.NewRecorder()
 	h(rec, req)
 
@@ -28,8 +28,8 @@ func TestRequireUserRejectsAnonymous(t *testing.T) {
 func TestRequireUserAllowsUserAndUserClient(t *testing.T) {
 	for _, kind := range []authapi.Kind{authapi.User, authapi.UserClient} {
 		called := false
-		h := RequireUser(func(w http.ResponseWriter, r *http.Request) { called = true })
-		req := httptest.NewRequest("GET", "/x", nil)
+		h := RequireUser(func(http.ResponseWriter, *http.Request) { called = true })
+		req := httptest.NewRequestWithContext(context.Background(), "GET", "/x", nil)
 		req = req.WithContext(WithPrincipal(context.Background(), authapi.Principal{Kind: kind, UserSub: "u1"}))
 		rec := httptest.NewRecorder()
 		h(rec, req)
@@ -40,8 +40,8 @@ func TestRequireUserAllowsUserAndUserClient(t *testing.T) {
 }
 
 func TestRequireUserRejectsClientOnly(t *testing.T) {
-	h := RequireUser(func(w http.ResponseWriter, r *http.Request) {})
-	req := httptest.NewRequest("GET", "/x", nil)
+	h := RequireUser(func(http.ResponseWriter, *http.Request) {})
+	req := httptest.NewRequestWithContext(context.Background(), "GET", "/x", nil)
 	req = req.WithContext(WithPrincipal(context.Background(), authapi.Principal{Kind: authapi.Client, ClientID: "c1"}))
 	rec := httptest.NewRecorder()
 	h(rec, req)

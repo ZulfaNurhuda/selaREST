@@ -23,6 +23,7 @@ type Limiter struct {
 	stop  chan struct{}
 }
 
+// NewLimiter membuat pembatas laju per menit.
 func NewLimiter(perMin int) *Limiter {
 	burst := perMin / 4
 	if burst < 5 {
@@ -46,6 +47,7 @@ func (l *Limiter) Allow(key string) bool {
 	return e.l.Allow()
 }
 
+// Close menghentikan sumber daya yang dipegang.
 func (l *Limiter) Close() { close(l.stop) }
 
 func (l *Limiter) gc() {

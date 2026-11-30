@@ -8,12 +8,17 @@ import "sort"
 type RiskLevel string
 
 const (
-	RiskNone   RiskLevel = ""
-	RiskLow    RiskLevel = "rendah"
+	// RiskNone dan konstanta berikutnya adalah tingkat risiko.
+	RiskNone RiskLevel = ""
+	// RiskLow adalah risiko rendah.
+	RiskLow RiskLevel = "rendah"
+	// RiskMedium adalah risiko sedang.
 	RiskMedium RiskLevel = "sedang"
-	RiskHigh   RiskLevel = "tinggi"
+	// RiskHigh adalah risiko tinggi.
+	RiskHigh RiskLevel = "tinggi"
 )
 
+// RiskFactor adalah satu faktor risiko.
 type RiskFactor struct {
 	Code  string // HEAT, RAIN, ALTITUDE
 	Level RiskLevel
@@ -107,12 +112,12 @@ func AccessScore(in MedicalAccessInput) (score int, level string) {
 
 func clamp01(v float64) float64 { return clampFloat(v, 0, 1) }
 
-func clampFloat(v, min, max float64) float64 {
-	if v < min {
-		return min
+func clampFloat(v, lo, hi float64) float64 {
+	if v < lo {
+		return lo
 	}
-	if v > max {
-		return max
+	if v > hi {
+		return hi
 	}
 	return v
 }

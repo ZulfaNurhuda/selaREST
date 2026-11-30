@@ -26,7 +26,7 @@ func newTestModule(t *testing.T) *Module {
 	if err := db.Migrate(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Writer.Exec(`INSERT INTO health_topics (id, title, summary, body_md, category, est_read_min, published)
+	if _, err := db.Writer.ExecContext(context.Background(), `INSERT INTO health_topics (id, title, summary, body_md, category, est_read_min, published)
 		VALUES ('tidur-sehat', 'Tidur', 'Ringkasan', 'Isi', 'tidur', 1, 0)`); err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func newTestModule(t *testing.T) *Module {
 // jaringan asli.
 func testExternalConfig(t *testing.T) ExternalConfig {
 	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	t.Cleanup(srv.Close)
@@ -60,7 +60,7 @@ func asUser(req *http.Request, sub string) *http.Request {
 
 func doAs(t *testing.T, h http.HandlerFunc, method, body, sub string, pathValues map[string]string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(method, "/x", bytes.NewBufferString(body))
+	req := httptest.NewRequestWithContext(context.Background(), method, "/x", bytes.NewBufferString(body))
 	req = asUser(req, sub)
 	for k, v := range pathValues {
 		req.SetPathValue(k, v)

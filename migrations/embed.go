@@ -4,5 +4,7 @@ package migrations
 
 import "embed"
 
+// FS memuat berkas migrasi SQL.
+//
 //go:embed *.sql
 var FS embed.FS

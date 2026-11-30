@@ -39,6 +39,7 @@ type Module struct {
 	pairwiseSecret []byte
 }
 
+// Options menampung opsi modul auth.
 type Options struct {
 	Issuer         string
 	ServiceID      string
@@ -48,6 +49,7 @@ type Options struct {
 	TrustedIssuers string // JSON {"iss":"jwks_url"}
 }
 
+// NewModule merakit modul beserta dependensinya.
 func NewModule(writer, reader *sql.DB, keyEncryptionSecret, pairwiseSecret []byte, deleter authapi.UserDataDeleter, opt Options) (*Module, error) {
 	m := &Module{
 		repo:           NewRepo(writer, reader),
@@ -199,7 +201,7 @@ func (m *Module) issuePair(ctx context.Context, u User) (tokenPairResp, error) {
 	return resp, nil
 }
 
-// HandleRegister: POST /auth/register
+// HandleRegister menangani POST /auth/register
 func (m *Module) HandleRegister(w http.ResponseWriter, r *http.Request) {
 	var req registerReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -216,7 +218,7 @@ func (m *Module) HandleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	userID := uuid.NewString()
-	sub := Pairwise([]byte(m.pairwiseSecret), userID, m.serviceID)
+	sub := Pairwise(m.pairwiseSecret, userID, m.serviceID)
 	u, err := m.repo.CreateUser(r.Context(), strings.ToLower(req.Email), hash, req.DisplayName, sub)
 	if errors.Is(err, ErrConflict) {
 		httpx.WriteError(w, http.StatusConflict, "conflict", "Email sudah terdaftar")
@@ -234,7 +236,7 @@ func (m *Module) HandleRegister(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusCreated, pair)
 }
 
-// HandleLogin: POST /auth/login. Melakukan satu perbandingan argon2 dummy pada email
+// HandleLogin menangani POST /auth/login. Melakukan satu perbandingan argon2 dummy pada email
 // tidak dikenal, supaya waktu respons tidak membedakan "email salah" dari "kata sandi
 // salah" (keduanya dijawab dengan pesan yang sama pula).
 func (m *Module) HandleLogin(w http.ResponseWriter, r *http.Request) {
@@ -276,7 +278,7 @@ type refreshReq struct {
 	RefreshToken string `json:"refresh_token"`
 }
 
-// HandleRefresh: POST /auth/refresh. Pemakaian ulang token yang sudah dicabut
+// HandleRefresh menangani POST /auth/refresh. Pemakaian ulang token yang sudah dicabut
 // mencabut seluruh keluarga sekaligus, karena itu tanda token telah dicuri.
 func (m *Module) HandleRefresh(w http.ResponseWriter, r *http.Request) {
 	var req refreshReq
@@ -318,7 +320,7 @@ func (m *Module) HandleRefresh(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// HandleLogout: POST /auth/logout, idempoten.
+// HandleLogout menangani POST /auth/logout, idempoten.
 func (m *Module) HandleLogout(w http.ResponseWriter, r *http.Request) {
 	var req refreshReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -336,7 +338,7 @@ type exchangeReq struct {
 	Scope string `json:"scope"`
 }
 
-// HandleExchange: POST /auth/token/exchange. Hanya menerbitkan untuk pasangan
+// HandleExchange menangani POST /auth/token/exchange. Hanya menerbitkan untuk pasangan
 // aud+scope yang sudah ada di daftar izin yang dikonfigurasi, sehingga token kita
 // tidak bisa dipakai untuk melakukan aksi yang tidak kita setujui di service lain.
 func (m *Module) HandleExchange(w http.ResponseWriter, r *http.Request) {
@@ -351,7 +353,7 @@ func (m *Module) HandleExchange(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusForbidden, "forbidden", "Kombinasi aud dan scope tidak diizinkan")
 		return
 	}
-	sub := Pairwise([]byte(m.pairwiseSecret), p.UserSub, req.Aud)
+	sub := Pairwise(m.pairwiseSecret, p.UserSub, req.Aud)
 	access, err := m.keys.Issue(m.issuer, sub, req.Aud, req.Scope, m.accessTTL)
 	if err != nil {
 		httpx.WriteError(w, http.StatusInternalServerError, "internal", "Gagal menerbitkan token")
@@ -367,7 +369,7 @@ type registerClientReq struct {
 	Contact string `json:"contact"`
 }
 
-// HandleRegisterClient: POST /clients, pendaftaran API key mandiri tier basic.
+// HandleRegisterClient menangani POST /clients, pendaftaran API key mandiri tier basic.
 func (m *Module) HandleRegisterClient(w http.ResponseWriter, r *http.Request) {
 	var req registerClientReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -386,7 +388,7 @@ func (m *Module) HandleRegisterClient(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusCreated, map[string]any{"id": id, "key": key, "tier": "basic"})
 }
 
-// HandleJWKS: GET /.well-known/jwks.json (di root host, bukan /api/v1).
+// HandleJWKS menangani GET /.well-known/jwks.json (di root host, bukan /api/v1).
 func (m *Module) HandleJWKS(w http.ResponseWriter, r *http.Request) {
 	jwks, err := m.keys.JWKS(r.Context())
 	if err != nil {
@@ -397,7 +399,7 @@ func (m *Module) HandleJWKS(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, jwks)
 }
 
-// HandleMe: GET /me (token wajib).
+// HandleMe menangani GET /me (token wajib).
 func (m *Module) HandleMe(w http.ResponseWriter, r *http.Request) {
 	p := httpx.PrincipalFrom(r.Context())
 	u, err := m.repo.FindBySub(r.Context(), p.UserSub)
@@ -411,7 +413,7 @@ func (m *Module) HandleMe(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// HandleDeleteMe: DELETE /me. Menghapus seluruh data domain pengguna lebih dulu,
+// HandleDeleteMe menangani DELETE /me. Menghapus seluruh data domain pengguna lebih dulu,
 // baru baris auth, dalam satu transaksi, lewat UserDataDeleter yang didaftarkan
 // modul domain di main.go, supaya penghapusan akun tetap satu operasi atomik
 // meski melintasi dua modul yang sengaja tidak saling mengimpor.

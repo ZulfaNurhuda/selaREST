@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"time"
@@ -21,6 +22,7 @@ type Module struct {
 	jobs       chan contentJob // nil sampai StartContent dipanggil
 }
 
+// ExternalConfig menampung alamat dan opsi layanan eksternal.
 type ExternalConfig struct {
 	WeatherBaseURL  string
 	OverpassURL     string
@@ -35,6 +37,7 @@ type ExternalConfig struct {
 	OSRMTimeout     time.Duration
 }
 
+// NewModule merakit modul beserta dependensinya.
 func NewModule(writer, reader *sql.DB, tzName string, ext ExternalConfig) (*Module, error) {
 	loc, err := time.LoadLocation(tzName)
 	if err != nil {
@@ -78,6 +81,7 @@ type checkinReq struct {
 	Note   *string `json:"note"`
 }
 
+// HandlePostCheckin menangani POST /checkins.
 func (m *Module) HandlePostCheckin(w http.ResponseWriter, r *http.Request) {
 	var req checkinReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -144,6 +148,7 @@ func validateScales(req checkinReq) ([]httpx.Detail, bool) {
 	return d, len(d) == 0
 }
 
+// HandleListCheckins menangani GET /checkins.
 func (m *Module) HandleListCheckins(w http.ResponseWriter, r *http.Request) {
 	today := m.today()
 	from := today.AddDate(0, 0, -29).Format("2006-01-02")
@@ -176,6 +181,7 @@ func nonNilRows(rows []CheckinRow) []CheckinRow {
 	return rows
 }
 
+// HandleTrend menangani GET /wellbeing/trend.
 func (m *Module) HandleTrend(w http.ResponseWriter, r *http.Request) {
 	days := 7
 	if v := r.URL.Query().Get("days"); v != "" {
@@ -210,6 +216,7 @@ func nonNilStrings(s []string) []string {
 
 // --- topik dan literasi ---
 
+// HandleListTopics menangani GET /health-topics.
 func (m *Module) HandleListTopics(w http.ResponseWriter, r *http.Request) {
 	topics, err := m.repo.ListTopics(r.Context(), r.URL.Query().Get("category"))
 	if err != nil {
@@ -227,9 +234,10 @@ func (m *Module) HandleListTopics(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
+// HandleGetTopic menangani GET /health-topics/{id}.
 func (m *Module) HandleGetTopic(w http.ResponseWriter, r *http.Request) {
 	t, bodyMD, err := m.repo.GetTopic(r.Context(), r.PathValue("id"))
-	if err == ErrNotFound {
+	if errors.Is(err, ErrNotFound) {
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "Topik tidak ditemukan")
 		return
 	}
@@ -243,6 +251,7 @@ func (m *Module) HandleGetTopic(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// HandleRecommendations menangani GET /literacy/recommendations.
 func (m *Module) HandleRecommendations(w http.ResponseWriter, r *http.Request) {
 	sub := httpx.PrincipalFrom(r.Context()).UserSub
 	today := m.today()
@@ -289,6 +298,7 @@ type progressReq struct {
 	TopicID string `json:"topic_id"`
 }
 
+// HandlePostProgress menangani POST /literacy/progress.
 func (m *Module) HandlePostProgress(w http.ResponseWriter, r *http.Request) {
 	var req progressReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -296,7 +306,7 @@ func (m *Module) HandlePostProgress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sub := httpx.PrincipalFrom(r.Context()).UserSub
-	if err := m.repo.MarkTopicProgress(r.Context(), sub, req.TopicID); err == ErrNotFound {
+	if err := m.repo.MarkTopicProgress(r.Context(), sub, req.TopicID); errors.Is(err, ErrNotFound) {
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "Topik tidak ditemukan")
 		return
 	} else if err != nil {
@@ -306,6 +316,7 @@ func (m *Module) HandlePostProgress(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// HandleListProgress menangani GET /literacy/progress.
 func (m *Module) HandleListProgress(w http.ResponseWriter, r *http.Request) {
 	sub := httpx.PrincipalFrom(r.Context()).UserSub
 	progress, err := m.repo.ListTopicProgress(r.Context(), sub)
@@ -327,6 +338,7 @@ type quizResultReq struct {
 	AttemptRef string `json:"attempt_ref"`
 }
 
+// HandlePostQuizResult menangani POST /literacy/results.
 func (m *Module) HandlePostQuizResult(w http.ResponseWriter, r *http.Request) {
 	var req quizResultReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -339,7 +351,7 @@ func (m *Module) HandlePostQuizResult(w http.ResponseWriter, r *http.Request) {
 	}
 	sub := httpx.PrincipalFrom(r.Context()).UserSub
 	res, created, err := m.repo.SaveQuizResult(r.Context(), sub, req.TopicID, req.Score, req.Total, req.AttemptRef)
-	if err == ErrNotFound {
+	if errors.Is(err, ErrNotFound) {
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "Topik tidak ditemukan")
 		return
 	}
@@ -357,6 +369,7 @@ func (m *Module) HandlePostQuizResult(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// HandleListQuizResults menangani GET /literacy/results.
 func (m *Module) HandleListQuizResults(w http.ResponseWriter, r *http.Request) {
 	sub := httpx.PrincipalFrom(r.Context()).UserSub
 	results, err := m.repo.ListQuizResults(r.Context(), sub, r.URL.Query().Get("topic_id"))
@@ -381,6 +394,7 @@ type bookmarkReq struct {
 	Ref    string `json:"ref"`
 }
 
+// HandlePostBookmark menangani POST /bookmarks.
 func (m *Module) HandlePostBookmark(w http.ResponseWriter, r *http.Request) {
 	var req bookmarkReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -409,6 +423,7 @@ func (m *Module) HandlePostBookmark(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, status, map[string]any{"id": b.ID, "source": b.Source, "ref": b.Ref, "created_at": b.CreatedAt})
 }
 
+// HandleListBookmarks menangani GET /bookmarks.
 func (m *Module) HandleListBookmarks(w http.ResponseWriter, r *http.Request) {
 	sub := httpx.PrincipalFrom(r.Context()).UserSub
 	items, err := m.repo.ListBookmarks(r.Context(), sub)
@@ -426,10 +441,11 @@ func nonNilBookmarks(b []Bookmark) []Bookmark {
 	return b
 }
 
+// HandleDeleteBookmark menangani DELETE /bookmarks/{id}.
 func (m *Module) HandleDeleteBookmark(w http.ResponseWriter, r *http.Request) {
 	sub := httpx.PrincipalFrom(r.Context()).UserSub
 	id := r.PathValue("id")
-	if err := m.repo.DeleteBookmark(r.Context(), sub, id); err == ErrNotFound {
+	if err := m.repo.DeleteBookmark(r.Context(), sub, id); errors.Is(err, ErrNotFound) {
 		httpx.WriteError(w, http.StatusNotFound, "not_found", "Bintang tidak ditemukan")
 		return
 	} else if err != nil {

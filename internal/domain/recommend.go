@@ -24,8 +24,10 @@ type Topic struct {
 	Summary string
 }
 
+// LatestQuizPercent memetakan topik ke persen skor terakhir.
 type LatestQuizPercent map[string]int // topic_id -> persen skor terakhir (0..100)
 
+// Recommendation adalah satu rekomendasi topik.
 type Recommendation struct {
 	TopicID string
 	Title   string

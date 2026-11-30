@@ -1,4 +1,4 @@
-// Package config memuat konfigurasi dari variabel lingkungan saat start. Nilai wajib
+// Package config memuat konfigurasi dari environment variable saat start. Nilai wajib
 // yang hilang membuat proses berhenti dengan pesan jelas, bukan gagal belakangan saat dipakai.
 package config
 
@@ -10,6 +10,7 @@ import (
 	"time"
 )
 
+// Config menampung konfigurasi layanan.
 type Config struct {
 	AppEnv              string
 	ServiceID           string
@@ -51,7 +52,7 @@ type Config struct {
 func mustEnv(key string) string {
 	v := os.Getenv(key)
 	if v == "" {
-		fmt.Fprintf(os.Stderr, "config: variabel wajib %s tidak diisi\n", key)
+		fmt.Fprintf(os.Stderr, "config: environment variable wajib %s tidak diisi\n", key)
 		os.Exit(1)
 	}
 	return v
@@ -150,7 +151,7 @@ func (c *Config) RequireLLM() {
 	c.ContentPrompt = string(prompt)
 }
 
-// optDuration dan optInt mengembalikan 0 bila variabel kosong. Nilai bawaan
+// optDuration dan optInt mengembalikan 0 bila environment variable kosong. Nilai bawaan
 // ditentukan di tempat pemakaiannya. Isian yang tidak valid menghentikan proses.
 func optDuration(key string) time.Duration {
 	v := os.Getenv(key)

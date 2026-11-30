@@ -29,6 +29,7 @@ const (
 	flagMinCheckins     = 2
 )
 
+// Trend merangkum tren check-in.
 type Trend struct {
 	Days   []CheckinRow
 	Mood   *float64
@@ -140,6 +141,7 @@ func computeFlags(byDate map[string]CheckinRow, today time.Time) []string {
 	return flags
 }
 
+// HasFlag memeriksa apakah sebuah flag ada.
 func HasFlag(flags []string, name string) bool {
 	return slices.Contains(flags, name)
 }

@@ -80,6 +80,7 @@ type IssuerVerifier struct {
 	byJW map[string]keyfunc.Keyfunc
 }
 
+// NewIssuerVerifier membuat verifikator penerbit token.
 func NewIssuerVerifier() *IssuerVerifier {
 	return &IssuerVerifier{byJW: map[string]keyfunc.Keyfunc{}}
 }

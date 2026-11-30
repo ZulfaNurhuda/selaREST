@@ -12,9 +12,13 @@ import (
 	"github.com/google/uuid"
 )
 
+// ErrNotFound menandai data yang tidak ditemukan.
 var ErrNotFound = errors.New("tidak ditemukan")
+
+// ErrConflict menandai data yang bentrok.
 var ErrConflict = errors.New("sudah ada")
 
+// User adalah akun pengguna.
 type User struct {
 	ID          string
 	SubSelf     string
@@ -30,8 +34,10 @@ type Repo struct {
 	reader *sql.DB
 }
 
+// NewRepo membuat repositori di atas koneksi tulis dan baca.
 func NewRepo(writer, reader *sql.DB) *Repo { return &Repo{writer: writer, reader: reader} }
 
+// CreateUser menyimpan akun baru.
 func (r *Repo) CreateUser(ctx context.Context, email, passwordHash, displayName, subSelf string) (User, error) {
 	id := uuid.NewString()
 	now := time.Now().UTC().Format(time.RFC3339)
@@ -47,6 +53,7 @@ func (r *Repo) CreateUser(ctx context.Context, email, passwordHash, displayName,
 	return User{ID: id, SubSelf: subSelf, Email: email, DisplayName: displayName}, nil
 }
 
+// FindByEmail mencari akun beserta hash kata sandinya lewat email.
 func (r *Repo) FindByEmail(ctx context.Context, email string) (User, string, error) {
 	var u User
 	var hash string
@@ -70,6 +77,7 @@ func (r *Repo) userByID(ctx context.Context, id string) (User, error) {
 	return u, err
 }
 
+// FindBySub mencari akun lewat subjek token.
 func (r *Repo) FindBySub(ctx context.Context, sub string) (User, error) {
 	var u User
 	err := r.reader.QueryRowContext(ctx,
@@ -88,6 +96,7 @@ func hashToken(raw string) string {
 	return hex.EncodeToString(s[:])
 }
 
+// RefreshToken adalah catatan refresh token.
 type RefreshToken struct {
 	ID        string
 	UserID    string
@@ -96,6 +105,7 @@ type RefreshToken struct {
 	RevokedAt *time.Time
 }
 
+// IssueRefreshToken menerbitkan refresh token dalam satu keluarga.
 func (r *Repo) IssueRefreshToken(ctx context.Context, userID, familyID string, ttl time.Duration) (raw string, err error) {
 	raw = uuid.NewString() + uuid.NewString() // 72 byte acak cukup untuk token buram
 	now := time.Now().UTC()
@@ -105,6 +115,7 @@ func (r *Repo) IssueRefreshToken(ctx context.Context, userID, familyID string, t
 	return raw, err
 }
 
+// FindRefreshToken mencari refresh token dari nilai mentahnya.
 func (r *Repo) FindRefreshToken(ctx context.Context, raw string) (RefreshToken, error) {
 	var rt RefreshToken
 	var expiresAtStr string
@@ -153,6 +164,7 @@ func (r *Repo) RotateRefreshToken(ctx context.Context, old RefreshToken, ttl tim
 	return newRaw, err
 }
 
+// RevokeFamily mencabut seluruh token dalam satu keluarga.
 func (r *Repo) RevokeFamily(ctx context.Context, familyID string) error {
 	_, err := r.writer.ExecContext(ctx,
 		`UPDATE auth_refresh_tokens SET revoked_at = ? WHERE family_id = ? AND revoked_at IS NULL`,

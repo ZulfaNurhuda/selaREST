@@ -46,11 +46,11 @@ func newTestModule(t *testing.T) (*Module, *store.DB) {
 
 type noopDeleter struct{}
 
-func (noopDeleter) DeleteUserData(ctx context.Context, tx *sql.Tx, userSub string) error { return nil }
+func (noopDeleter) DeleteUserData(context.Context, *sql.Tx, string) error { return nil }
 
 func doJSON(t *testing.T, h http.HandlerFunc, method, body string, headers map[string]string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(method, "/x", bytes.NewBufferString(body))
+	req := httptest.NewRequestWithContext(context.Background(), method, "/x", bytes.NewBufferString(body))
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
@@ -129,7 +129,7 @@ func TestExchangeRejectsUnallowedAudience(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	req := httptest.NewRequest("POST", "/x", bytes.NewBufferString(`{"aud":"tourism-core","scope":"anything"}`))
+	req := httptest.NewRequestWithContext(context.Background(), "POST", "/x", bytes.NewBufferString(`{"aud":"tourism-core","scope":"anything"}`))
 	req = req.WithContext(httpx.WithPrincipal(req.Context(), authapi.Principal{Kind: authapi.User, UserSub: claims.Subject}))
 	rec = httptest.NewRecorder()
 	m.HandleExchange(rec, req)

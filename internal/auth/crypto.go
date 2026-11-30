@@ -47,6 +47,7 @@ const (
 	saltLen       = 16
 )
 
+// HashPassword menghasilkan hash argon2id dari kata sandi.
 func HashPassword(password string) (string, error) {
 	salt := make([]byte, saltLen)
 	if _, err := rand.Read(salt); err != nil {
@@ -83,7 +84,7 @@ func VerifyPassword(stored, candidate string) bool {
 	if err != nil {
 		return false
 	}
-	got := argon2.IDKey([]byte(candidate), salt, timeCost, memKiB, threads, uint32(len(want)))
+	got := argon2.IDKey([]byte(candidate), salt, timeCost, memKiB, threads, uint32(len(want))) //nolint:gosec // G115: nilainya kecil dan terbatas
 	return subtle.ConstantTimeCompare(got, want) == 1
 }
 
@@ -106,6 +107,7 @@ func EncryptKey(secret, plaintext []byte) ([]byte, error) {
 	return gcm.Seal(nonce, nonce, plaintext, nil), nil
 }
 
+// DecryptKey membuka kunci tanda tangan yang tersimpan terenkripsi.
 func DecryptKey(secret, ciphertext []byte) ([]byte, error) {
 	block, err := aes.NewCipher(secret)
 	if err != nil {

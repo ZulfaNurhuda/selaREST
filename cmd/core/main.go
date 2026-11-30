@@ -71,7 +71,8 @@ func runMigrate() {
 	defer db.Close()
 	if err := db.Migrate(context.Background()); err != nil {
 		fmt.Fprintln(os.Stderr, "migrasi:", err)
-		os.Exit(1)
+		db.Close()
+		os.Exit(1) //nolint:gocritic // basis data sudah ditutup di atas
 	}
 	fmt.Println("migrasi selesai")
 }
@@ -95,7 +96,8 @@ func runWarmFacilities() {
 	defer db.Close()
 	if err := db.Migrate(context.Background()); err != nil {
 		fmt.Fprintln(os.Stderr, "migrasi:", err)
-		os.Exit(1)
+		db.Close()
+		os.Exit(1) //nolint:gocritic // basis data sudah ditutup di atas
 	}
 	domainMod, err := domain.NewModule(db.Writer, db.Reader, cfg.AppTZ, domain.ExternalConfig{
 		WeatherBaseURL: cfg.OpenMeteoBaseURL, OverpassURL: cfg.OverpassURL, OSRMBaseURL: cfg.OSRMBaseURL,
@@ -115,8 +117,16 @@ func runWarmFacilities() {
 
 func runHealthcheck() {
 	cfg := config.Load()
-	resp, err := http.Get("http://localhost" + cfg.HTTPAddr + "/api/v1/health")
-	if err != nil || resp.StatusCode != http.StatusOK {
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://localhost"+cfg.HTTPAddr+"/api/v1/health", nil)
+	if err != nil {
+		os.Exit(1)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		os.Exit(1)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
 		os.Exit(1)
 	}
 	os.Exit(0)
@@ -135,7 +145,8 @@ func runServe() {
 	defer db.Close()
 	if err := db.Migrate(context.Background()); err != nil {
 		slog.Error("migrasi", "err", err)
-		os.Exit(1)
+		db.Close()
+		os.Exit(1) //nolint:gocritic // basis data sudah ditutup di atas
 	}
 
 	domainMod, err := domain.NewModule(db.Writer, db.Reader, cfg.AppTZ, domain.ExternalConfig{

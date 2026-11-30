@@ -25,6 +25,7 @@ type OverpassClient struct {
 	minInterval time.Duration
 }
 
+// NewOverpassClient membuat klien Overpass.
 func NewOverpassClient(baseURL, userAgent string) *OverpassClient {
 	// Batas waktu klien longgar karena antrean server publik bisa lama. Permintaan
 	// pengguna tidak ikut menunggu, lihat FacilitiesService.budget.
@@ -81,7 +82,7 @@ func (c *OverpassClient) FetchCell(ctx context.Context, s, w, n, e float64) ([]R
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("overpass status %d", resp.StatusCode)
 	}

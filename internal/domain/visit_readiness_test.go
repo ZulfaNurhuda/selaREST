@@ -13,19 +13,19 @@ import (
 )
 
 func TestVisitReadinessEndToEndWithFakeExternalSources(t *testing.T) {
-	weather := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	weather := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"elevation":1600,"daily":{"temperature_2m_max":[34],"precipitation_probability_max":[65]}}`))
 	}))
 	defer weather.Close()
 
-	overpass := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	overpass := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"elements":[
 			{"type":"node","id":1,"lat":-6.901,"lon":107.601,"tags":{"name":"Puskesmas Dekat","amenity":"clinic"}}
 		]}`))
 	}))
 	defer overpass.Close()
 
-	osrm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	osrm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"routes":[{"duration":300}]}`))
 	}))
 	defer osrm.Close()
@@ -48,7 +48,7 @@ func TestVisitReadinessEndToEndWithFakeExternalSources(t *testing.T) {
 
 	// Tanggal relatif supaya uji tidak kedaluwarsa (handler menolak tanggal lampau).
 	besok := time.Now().AddDate(0, 0, 1).Format("2006-01-02")
-	req := httptest.NewRequest("GET", "/x?lat=-6.9&lon=107.6&activity=hiking&date="+besok, nil)
+	req := httptest.NewRequestWithContext(context.Background(), "GET", "/x?lat=-6.9&lon=107.6&activity=hiking&date="+besok, nil)
 	rec := httptest.NewRecorder()
 	m.HandleVisitReadiness(rec, req)
 	if rec.Code != http.StatusOK {

@@ -9,7 +9,7 @@ import (
 	"fmt"
 
 	"github.com/pressly/goose/v3"
-	_ "modernc.org/sqlite"
+	_ "modernc.org/sqlite" // driver SQLite
 
 	"github.com/zulfanurhuda/selarest-core/migrations"
 )
@@ -23,6 +23,7 @@ type DB struct {
 	Reader *sql.DB
 }
 
+// Open membuka basis data SQLite.
 func Open(path string) (*DB, error) {
 	dsn := "file:" + path +
 		"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)" +
@@ -41,6 +42,7 @@ func Open(path string) (*DB, error) {
 	return &DB{Writer: writer, Reader: reader}, nil
 }
 
+// Close menghentikan sumber daya yang dipegang.
 func (d *DB) Close() {
 	_ = d.Writer.Close()
 	_ = d.Reader.Close()

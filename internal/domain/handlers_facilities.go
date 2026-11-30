@@ -17,6 +17,7 @@ func parseLatLon(r *http.Request) (lat, lon float64, ok bool) {
 	return lat, lon, true
 }
 
+// HandleFacilitiesNearby menangani GET /facilities/nearby.
 func (m *Module) HandleFacilitiesNearby(w http.ResponseWriter, r *http.Request) {
 	lat, lon, ok := parseLatLon(r)
 	if !ok {
@@ -43,6 +44,7 @@ func (m *Module) HandleFacilitiesNearby(w http.ResponseWriter, r *http.Request) 
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": out, "partial": partial})
 }
 
+// HandleFacilitiesAccessScore menangani GET /facilities/access-score.
 func (m *Module) HandleFacilitiesAccessScore(w http.ResponseWriter, r *http.Request) {
 	lat, lon, ok := parseLatLon(r)
 	if !ok {
@@ -92,6 +94,7 @@ func (m *Module) visitReadiness(w http.ResponseWriter, r *http.Request, extraTop
 	httpx.WriteJSON(w, http.StatusOK, visitReadinessResponse(lat, lon, date, vr, personalNotes))
 }
 
+// HandleVisitReadiness menangani GET /visit-readiness.
 func (m *Module) HandleVisitReadiness(w http.ResponseWriter, r *http.Request) {
 	m.visitReadiness(w, r, nil, nil, nil)
 }

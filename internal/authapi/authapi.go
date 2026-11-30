@@ -10,15 +10,21 @@ import (
 	"net/http"
 )
 
+// Kind menyatakan jenis pemanggil.
 type Kind string
 
 const (
-	Anon       Kind = "anon"
-	Client     Kind = "client"
-	User       Kind = "user"
+	// Anon dan konstanta berikutnya adalah jenis pemanggil yang dikenal.
+	Anon Kind = "anon"
+	// Client adalah aplikasi lain yang memakai API key.
+	Client Kind = "client"
+	// User adalah pengguna yang membawa token.
+	User Kind = "user"
+	// UserClient adalah pengguna yang datang lewat aplikasi lain.
 	UserClient Kind = "user+client"
 )
 
+// Principal adalah identitas pemanggil yang sudah diverifikasi.
 type Principal struct {
 	Kind     Kind
 	UserSub  string   // sub token; kosong bila tidak ada Bearer

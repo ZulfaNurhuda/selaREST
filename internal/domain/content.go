@@ -122,7 +122,7 @@ func (c LLMConfig) writer() writeFunc {
 		if err != nil {
 			return article{}, err
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		if resp.StatusCode != http.StatusOK {
 			return article{}, fmt.Errorf("penyedia AI menjawab %d", resp.StatusCode)
 		}

@@ -22,6 +22,7 @@ const (
 	ctxPrincipal
 )
 
+// RequestIDFrom mengambil ID permintaan dari context.
 func RequestIDFrom(ctx context.Context) string {
 	if v, ok := ctx.Value(ctxRequestID).(string); ok {
 		return v
@@ -36,6 +37,7 @@ func WithPrincipal(ctx context.Context, p authapi.Principal) context.Context {
 	return context.WithValue(ctx, ctxPrincipal, p)
 }
 
+// PrincipalFrom mengambil identitas pemanggil dari context.
 func PrincipalFrom(ctx context.Context) authapi.Principal {
 	if v, ok := ctx.Value(ctxPrincipal).(authapi.Principal); ok {
 		return v
@@ -132,7 +134,7 @@ func Compress(next http.Handler) http.Handler {
 		w.Header().Set("Content-Encoding", "gzip")
 		w.Header().Add("Vary", "Accept-Encoding")
 		gw := gzip.NewWriter(w)
-		defer gw.Close()
+		defer func() { _ = gw.Close() }()
 		next.ServeHTTP(&gzipWriter{ResponseWriter: w, gw: gw}, r)
 	})
 }

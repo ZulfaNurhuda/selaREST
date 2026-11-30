@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -32,6 +33,7 @@ type KeyStore struct {
 	active        *signingKey
 }
 
+// NewKeyStore membuat penyimpanan kunci tanda tangan.
 func NewKeyStore(db *sql.DB, encryptSecret []byte) *KeyStore {
 	return &KeyStore{db: db, encryptSecret: encryptSecret}
 }
@@ -46,7 +48,7 @@ func (ks *KeyStore) EnsureActiveKey(ctx context.Context) error {
 	var encBytes []byte
 	var activeFromStr string
 	err := row.Scan(&kid, &encBytes, &activeFromStr)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return ks.rotate(ctx)
 	}
 	if err != nil {
@@ -111,7 +113,7 @@ func (ks *KeyStore) rotate(ctx context.Context) error {
 	return nil
 }
 
-func (ks *KeyStore) Active() *signingKey { return ks.active }
+func (ks *KeyStore) Active() *signingKey { return ks.active } //nolint:revive // hanya dipakai di dalam modul
 
 // JWKS mengembalikan kumpulan kunci publik yang masih berlaku (aktif dan yang sedang
 // masa transisi pensiun), dalam bentuk siap pakai untuk endpoint /.well-known/jwks.json.
@@ -122,7 +124,7 @@ func (ks *KeyStore) JWKS(ctx context.Context) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	keys := []json.RawMessage{}
 	for rows.Next() {
 		var jwk string

@@ -18,6 +18,7 @@ type RoutingClient struct {
 	http      *http.Client
 }
 
+// NewRoutingClient membuat klien rute OSRM.
 func NewRoutingClient(baseURL, userAgent string) *RoutingClient {
 	return &RoutingClient{baseURL: baseURL, userAgent: userAgent, http: &http.Client{Timeout: 3 * time.Second}}
 }
@@ -32,16 +33,16 @@ type osrmResponse struct {
 // (lat2, lon2).
 func (c *RoutingClient) ETAMinutes(ctx context.Context, lat1, lon1, lat2, lon2 float64) (int, error) {
 	url := fmt.Sprintf("%s/route/v1/driving/%f,%f;%f,%f?overview=false", c.baseURL, lon1, lat1, lon2, lat2)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil) //nolint:gosec // G704: alamat dasar berasal dari konfigurasi
 	if err != nil {
 		return 0, err
 	}
 	req.Header.Set("User-Agent", c.userAgent)
-	resp, err := c.http.Do(req)
+	resp, err := c.http.Do(req) //nolint:gosec // G704: alamat dasar berasal dari konfigurasi
 	if err != nil {
 		return 0, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return 0, fmt.Errorf("osrm status %d", resp.StatusCode)
 	}

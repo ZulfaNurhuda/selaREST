@@ -1,3 +1,4 @@
+// Package auth menangani akun, token, dan klien API.
 package auth
 
 import (
@@ -14,6 +15,7 @@ import (
 	"github.com/google/uuid"
 )
 
+// APIClient adalah klien API terdaftar.
 type APIClient struct {
 	ID     string
 	Name   string

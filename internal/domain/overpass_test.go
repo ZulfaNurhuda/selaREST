@@ -52,7 +52,7 @@ func TestOpenNow24h(t *testing.T) {
 }
 
 func TestOverpassClientFetchCellParsesNodeAndCenter(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"elements":[
 			{"type":"node","id":1,"lat":-6.9,"lon":107.6,"tags":{"name":"Puskesmas X","amenity":"clinic"}},
 			{"type":"way","id":2,"center":{"lat":-6.91,"lon":107.61},"tags":{"name":"RS Y","amenity":"hospital","emergency":"yes"}},
@@ -82,7 +82,7 @@ func TestOverpassClientFetchCellParsesNodeAndCenter(t *testing.T) {
 
 func TestWeatherClientCachesResult(t *testing.T) {
 	calls := 0
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		calls++
 		_, _ = w.Write([]byte(`{"elevation":1200,"daily":{"temperature_2m_max":[31],"precipitation_probability_max":[70]}}`))
 	}))
@@ -105,7 +105,7 @@ func TestWeatherClientCachesResult(t *testing.T) {
 }
 
 func TestRoutingClientParsesDuration(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"routes":[{"duration":725}]}`))
 	}))
 	defer srv.Close()

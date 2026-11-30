@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 )
 
+// ErrNotFound menandai data yang tidak ditemukan.
 var ErrNotFound = errors.New("tidak ditemukan")
 
 // Repo adalah satu-satunya tempat SQL untuk tabel domain. Dipisah dari handler
@@ -19,6 +20,7 @@ type Repo struct {
 	reader *sql.DB
 }
 
+// NewRepo membuat repositori di atas koneksi tulis dan baca.
 func NewRepo(writer, reader *sql.DB) *Repo { return &Repo{writer: writer, reader: reader} }
 
 func withTx(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error {
@@ -35,6 +37,7 @@ func withTx(ctx context.Context, db *sql.DB, fn func(*sql.Tx) error) error {
 
 // --- check-in ---
 
+// UpsertCheckin menyimpan atau memperbarui check-in harian.
 func (r *Repo) UpsertCheckin(ctx context.Context, userSub, date string, mood, energy, sleep, stress int, note *string) (created bool, err error) {
 	// "Baru atau diperbarui" ditentukan dari KEBERADAAN baris sebelum upsert
 	// dijalankan, bukan dari membandingkan stempel waktu: timestamp hanya beresolusi
@@ -62,6 +65,7 @@ func (r *Repo) UpsertCheckin(ctx context.Context, userSub, date string, mood, en
 	return !rowExisted, nil
 }
 
+// GetCheckin mengambil check-in pada satu tanggal.
 func (r *Repo) GetCheckin(ctx context.Context, userSub, date string) (id string, mood, energy, sleep, stress int, note *string, createdAt, updatedAt string, err error) {
 	err = r.reader.QueryRowContext(ctx,
 		`SELECT id, mood, energy, sleep, stress, note, created_at, updated_at FROM checkins WHERE user_sub = ? AND checkin_date = ?`,
@@ -69,6 +73,7 @@ func (r *Repo) GetCheckin(ctx context.Context, userSub, date string) (id string,
 	return
 }
 
+// ListCheckins mengambil check-in dalam rentang tanggal.
 func (r *Repo) ListCheckins(ctx context.Context, userSub, from, to string) ([]CheckinRow, error) {
 	rows, err := r.reader.QueryContext(ctx,
 		`SELECT checkin_date, mood, energy, sleep, stress FROM checkins
@@ -77,7 +82,7 @@ func (r *Repo) ListCheckins(ctx context.Context, userSub, from, to string) ([]Ch
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []CheckinRow
 	for rows.Next() {
 		var c CheckinRow
@@ -100,7 +105,7 @@ func (r *Repo) ListCheckinsSince(ctx context.Context, userSub, until string, lim
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []CheckinRow
 	for rows.Next() {
 		var c CheckinRow
@@ -114,6 +119,7 @@ func (r *Repo) ListCheckinsSince(ctx context.Context, userSub, until string, lim
 
 // --- topik dan literasi ---
 
+// TopicFull adalah topik kesehatan lengkap.
 type TopicFull struct {
 	Topic
 	Category   string
@@ -122,6 +128,7 @@ type TopicFull struct {
 	Version    int
 }
 
+// ListTopics mengambil daftar topik.
 func (r *Repo) ListTopics(ctx context.Context, category string) ([]TopicFull, error) {
 	query := `SELECT id, title, summary, category, risk_codes, est_read_min, version FROM health_topics WHERE published = 1`
 	args := []any{}
@@ -134,7 +141,7 @@ func (r *Repo) ListTopics(ctx context.Context, category string) ([]TopicFull, er
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []TopicFull
 	for rows.Next() {
 		var t TopicFull
@@ -148,6 +155,7 @@ func (r *Repo) ListTopics(ctx context.Context, category string) ([]TopicFull, er
 	return out, rows.Err()
 }
 
+// GetTopic mengambil satu topik.
 func (r *Repo) GetTopic(ctx context.Context, id string) (TopicFull, string, error) {
 	var t TopicFull
 	var riskJSON, bodyMD string
@@ -164,6 +172,7 @@ func (r *Repo) GetTopic(ctx context.Context, id string) (TopicFull, string, erro
 	return t, bodyMD, nil
 }
 
+// MarkTopicProgress menandai topik sudah dipelajari.
 func (r *Repo) MarkTopicProgress(ctx context.Context, userSub, topicID string) error {
 	var exists int
 	if err := r.reader.QueryRowContext(ctx, `SELECT 1 FROM health_topics WHERE id = ?`, topicID).Scan(&exists); errors.Is(err, sql.ErrNoRows) {
@@ -177,12 +186,13 @@ func (r *Repo) MarkTopicProgress(ctx context.Context, userSub, topicID string) e
 	return err
 }
 
+// ListTopicProgress mengambil progres topik pengguna.
 func (r *Repo) ListTopicProgress(ctx context.Context, userSub string) (map[string]string, error) {
 	rows, err := r.reader.QueryContext(ctx, `SELECT topic_id, completed_at FROM topic_progress WHERE user_sub = ?`, userSub)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := map[string]string{}
 	for rows.Next() {
 		var id, at string
@@ -194,6 +204,7 @@ func (r *Repo) ListTopicProgress(ctx context.Context, userSub string) (map[strin
 	return out, rows.Err()
 }
 
+// QuizResult adalah hasil satu kuis.
 type QuizResult struct {
 	ID         string `json:"id"`
 	TopicID    string `json:"topic_id"`
@@ -203,6 +214,7 @@ type QuizResult struct {
 	TakenAt    string `json:"taken_at"`
 }
 
+// SaveQuizResult menyimpan hasil kuis.
 func (r *Repo) SaveQuizResult(ctx context.Context, userSub, topicID string, score, total int, attemptRef string) (QuizResult, bool, error) {
 	var existing QuizResult
 	err := r.reader.QueryRowContext(ctx,
@@ -230,6 +242,7 @@ func (r *Repo) SaveQuizResult(ctx context.Context, userSub, topicID string, scor
 	return QuizResult{ID: id, TopicID: topicID, Score: score, Total: total, AttemptRef: attemptRef, TakenAt: takenAt}, true, nil
 }
 
+// ListQuizResults mengambil riwayat hasil kuis.
 func (r *Repo) ListQuizResults(ctx context.Context, userSub, topicID string) ([]QuizResult, error) {
 	query := `SELECT id, topic_id, score, total, attempt_ref, taken_at FROM quiz_results WHERE user_sub = ?`
 	args := []any{userSub}
@@ -242,7 +255,7 @@ func (r *Repo) ListQuizResults(ctx context.Context, userSub, topicID string) ([]
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []QuizResult
 	for rows.Next() {
 		var q QuizResult
@@ -265,7 +278,7 @@ func (r *Repo) LatestQuizPercentByUser(ctx context.Context, userSub string) (Lat
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := LatestQuizPercent{}
 	for rows.Next() {
 		var topicID string
@@ -282,6 +295,7 @@ func (r *Repo) LatestQuizPercentByUser(ctx context.Context, userSub string) (Lat
 
 // --- bookmark ---
 
+// Bookmark adalah destinasi yang ditandai pengguna.
 type Bookmark struct {
 	ID        string `json:"id"`
 	Source    string `json:"source"`
@@ -289,6 +303,7 @@ type Bookmark struct {
 	CreatedAt string `json:"created_at"`
 }
 
+// AddBookmark menambah penanda destinasi.
 func (r *Repo) AddBookmark(ctx context.Context, userSub, source, ref string) (Bookmark, bool, error) {
 	var existing Bookmark
 	err := r.reader.QueryRowContext(ctx,
@@ -310,13 +325,14 @@ func (r *Repo) AddBookmark(ctx context.Context, userSub, source, ref string) (Bo
 	return Bookmark{ID: id, Source: source, Ref: ref, CreatedAt: createdAt}, true, nil
 }
 
+// ListBookmarks mengambil penanda milik pengguna.
 func (r *Repo) ListBookmarks(ctx context.Context, userSub string) ([]Bookmark, error) {
 	rows, err := r.reader.QueryContext(ctx,
 		`SELECT id, source, ref, created_at FROM bookmarks WHERE user_sub = ? ORDER BY created_at DESC`, userSub)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []Bookmark
 	for rows.Next() {
 		var b Bookmark
@@ -330,6 +346,7 @@ func (r *Repo) ListBookmarks(ctx context.Context, userSub string) ([]Bookmark, e
 
 // --- fasilitas kesehatan ---
 
+// FacilityRow adalah baris fasilitas tersimpan.
 type FacilityRow struct {
 	ID           string
 	Name         string
@@ -399,7 +416,7 @@ func (r *Repo) FacilitiesInBox(ctx context.Context, s, w, n, e float64, typeFilt
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []FacilityRow
 	for rows.Next() {
 		var f FacilityRow
@@ -413,12 +430,13 @@ func (r *Repo) FacilitiesInBox(ctx context.Context, s, w, n, e float64, typeFilt
 	return out, rows.Err()
 }
 
+// ListRiskRuleChecklistItems mengambil butir checklist untuk aturan risiko.
 func (r *Repo) ListRiskRuleChecklistItems(ctx context.Context) ([]ChecklistItem, error) {
 	rows, err := r.reader.QueryContext(ctx, `SELECT risk_code, level, text, CASE risk_code WHEN 'HEAT' THEN 'nutrisi' ELSE 'keselamatan' END FROM checklist_items`)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var out []ChecklistItem
 	for rows.Next() {
 		var c ChecklistItem
@@ -430,6 +448,7 @@ func (r *Repo) ListRiskRuleChecklistItems(ctx context.Context) ([]ChecklistItem,
 	return out, rows.Err()
 }
 
+// DeleteBookmark menghapus penanda.
 func (r *Repo) DeleteBookmark(ctx context.Context, userSub, id string) error {
 	res, err := r.writer.ExecContext(ctx, `DELETE FROM bookmarks WHERE id = ? AND user_sub = ?`, id, userSub)
 	if err != nil {

@@ -11,6 +11,7 @@ import (
 // di tengah jalan dengan sebagian data domain masih tersisa.
 type Deleter struct{}
 
+// DeleteUserData menghapus seluruh data domain milik pengguna.
 func (Deleter) DeleteUserData(ctx context.Context, tx *sql.Tx, userSub string) error {
 	for _, stmt := range []string{
 		`DELETE FROM checkins WHERE user_sub = ?`,

@@ -6,11 +6,13 @@ import (
 	"net/http"
 )
 
+// Detail menjelaskan satu galat pada field.
 type Detail struct {
 	Field string `json:"field,omitempty"`
 	Issue string `json:"issue"`
 }
 
+// ErrBody adalah badan respons galat.
 type ErrBody struct {
 	Error struct {
 		Code    string   `json:"code"`
