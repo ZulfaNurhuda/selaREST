@@ -28,12 +28,12 @@ linters:
         domain-tidak-boleh-auth:
           files: ["**/internal/domain/**"]
           deny:
-            - pkg: github.com/zulfanurhuda/selarest-core/internal/auth
+            - pkg: "github.com/zulfanurhuda/selarest-core/internal/auth$"
               desc: domain hanya boleh memakai internal/authapi
         auth-tidak-boleh-domain:
           files: ["**/internal/auth/**"]
           deny:
-            - pkg: github.com/zulfanurhuda/selarest-core/internal/domain
+            - pkg: "github.com/zulfanurhuda/selarest-core/internal/domain$"
               desc: auth tidak boleh mengimpor domain
     gosec:
       excludes: [G104]
