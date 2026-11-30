@@ -1,5 +1,3 @@
-<a id="readme-top"></a>
-
 <div align="center">
 
 <img src="assets/logo.png" alt="Logo selaREST" width="120">
@@ -220,11 +218,3 @@ docker compose -f deploy/stb/compose.yaml up -d --build
 | Health & Wellbeing | [Selaras](https://github.com/ZulfaNurhuda/Selaras) | **selaREST** (repo ini) |
 | Education | [Kriwils](https://github.com/ZulfaNurhuda/Kriwils) | [kriWHEELS](https://github.com/ZulfaNurhuda/kriWHEELS) |
 | Tourism | [ExploreYuk](https://github.com/ZulfaNurhuda/ExploreYuk) | [exPORTyaks](https://github.com/ZulfaNurhuda/exPORTyaks) |
-
----
-
-<div align="center">
-
-[⬆ Kembali ke atas](#readme-top)
-
-</div>
