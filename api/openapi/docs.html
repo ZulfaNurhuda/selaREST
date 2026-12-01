@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>selaREST core API</title>
+</head>
+<body>
+  <noscript>Dokumentasi ini memerlukan JavaScript. Spec mentah: <a href="openapi.yaml">openapi.yaml</a></noscript>
+  <div id="app"></div>
+  <script src="https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.86.0/dist/browser/standalone.js"
+    integrity="sha256-R9Gd5txzTrucYba4VPZtfRlmhKMe8IsBuI6ZFAoI+94=" crossorigin="anonymous"></script>
+  <script>
+    Scalar.createApiReference('#app', {
+      url: 'openapi.yaml',
+      agent: { disabled: true },
+      telemetry: false,
+      showDeveloperTools: 'never',
+    })
+  </script>
+</body>
+</html>

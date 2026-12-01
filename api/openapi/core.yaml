@@ -3,9 +3,9 @@ info:
   title: selaREST core API
   version: "1.0.0"
   description: >
-    Service inti pendamping wellbeing harian. Bagian ini memuat modul auth
-    (identitas, token, API key). Modul domain ditambahkan pada paket kerja
-    berikutnya.
+    Service inti pendamping wellbeing harian. Memuat modul auth (identitas,
+    token, API key) serta modul domain: check-in dan tren wellbeing, literasi
+    kesehatan, bookmark, fasilitas terdekat, dan kesiapan kunjungan.
 servers:
   - url: /api/v1
 paths:

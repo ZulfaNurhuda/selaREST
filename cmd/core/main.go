@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/zulfanurhuda/selarest-core/api/openapi"
 	"github.com/zulfanurhuda/selarest-core/internal/auth"
 	"github.com/zulfanurhuda/selarest-core/internal/config"
 	"github.com/zulfanurhuda/selarest-core/internal/domain"
@@ -185,6 +186,7 @@ func runServe() {
 	})
 
 	mux := http.NewServeMux()
+	openapi.Mount(mux)
 	registerAuthRoutes(mux, authMod)
 	registerDomainRoutes(mux, domainMod)
 	registerHealthRoute(mux, db)
