@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/ecdsa"
@@ -37,8 +38,8 @@ func PublicJWK(kid string, pub *ecdsa.PublicKey) map[string]string {
 }
 
 // argon2Params dipilih untuk menyeimbangkan ketahanan terhadap serangan tebak massal
-// dengan beban memori yang masih wajar di perangkat kecil; lihat semaphore di
-// HashPassword yang membatasi berapa hash berjalan bersamaan.
+// dengan beban memori yang masih wajar di perangkat kecil; slot di hashgate.go
+// membatasi berapa hash berjalan bersamaan.
 const (
 	argon2Time    = 2
 	argon2MemKiB  = 19456
@@ -47,8 +48,14 @@ const (
 	saltLen       = 16
 )
 
-// HashPassword menghasilkan hash argon2id dari kata sandi.
-func HashPassword(password string) (string, error) {
+// HashPassword menghasilkan hash argon2id dari kata sandi. Mengembalikan ErrBusy
+// bila slot argon2 tidak kunjung kosong.
+func HashPassword(ctx context.Context, password string) (string, error) {
+	release, err := acquireHash(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer release()
 	salt := make([]byte, saltLen)
 	if _, err := rand.Read(salt); err != nil {
 		return "", err
@@ -63,29 +70,34 @@ func HashPassword(password string) (string, error) {
 // VerifyPassword memakai hash tersimpan untuk menghasilkan ulang digest dari kandidat
 // dan membandingkannya waktu-konstan, supaya durasi respons tidak membocorkan di
 // posisi mana kandidat mulai berbeda dari hash asli.
-func VerifyPassword(stored, candidate string) bool {
+func VerifyPassword(ctx context.Context, stored, candidate string) (bool, error) {
 	// Sscanf dengan %s tidak berhenti di "$" (hanya di spasi), jadi parsing format PHC
 	// harus memecah per "$" secara eksplisit.
 	parts := strings.Split(stored, "$")
 	if len(parts) != 6 || parts[1] != "argon2id" {
-		return false
+		return false, nil
 	}
 	var memKiB, timeCost uint32
 	var threads uint8
 	if _, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &memKiB, &timeCost, &threads); err != nil {
-		return false
+		return false, nil
 	}
 	saltB64, hashB64 := parts[4], parts[5]
 	salt, err := base64.RawStdEncoding.DecodeString(saltB64)
 	if err != nil {
-		return false
+		return false, nil
 	}
 	want, err := base64.RawStdEncoding.DecodeString(hashB64)
 	if err != nil {
-		return false
+		return false, nil
 	}
+	release, err := acquireHash(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer release()
 	got := argon2.IDKey([]byte(candidate), salt, timeCost, memKiB, threads, uint32(len(want))) //nolint:gosec // G115: nilainya kecil dan terbatas
-	return subtle.ConstantTimeCompare(got, want) == 1
+	return subtle.ConstantTimeCompare(got, want) == 1, nil
 }
 
 // EncryptKey dan DecryptKey melindungi kunci privat penandatangan token saat disimpan

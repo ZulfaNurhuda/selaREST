@@ -173,6 +173,7 @@ func runServe() {
 		RefreshTTL:     cfg.RefreshTokenTTL,
 		ExchangeAllow:  cfg.ExchangeAllow,
 		TrustedIssuers: cfg.TrustedIssuersJSON,
+		LoginPerMin:    cfg.RateLoginPerMin,
 	})
 	if err != nil {
 		slog.Error("inisialisasi modul auth", "err", err)
@@ -199,13 +200,18 @@ func runServe() {
 	defer limiterKey.Close()
 	defer limiterUser.Close()
 
+	// Urutan: batas bersamaan paling luar supaya beban berlebih ditolak sebelum kerja apa pun,
+	// lalu batas badan 1 MiB (semua badan permintaan di sini JSON kecil).
 	handler := httpx.Recover(
 		httpx.RequestID(
 			httpx.AccessLog(
-				httpx.Compress(
-					httpx.Identify(authMod)(
-						httpx.RateLimit(limiterIP, limiterKey, limiterUser, trustedCIDRs)(mux),
-					),
+				httpx.LimitInFlight(cfg.MaxInFlight, "/api/v1/health")(
+					http.MaxBytesHandler(
+						httpx.Compress(
+							httpx.Identify(authMod)(
+								httpx.RateLimit(limiterIP, limiterKey, limiterUser, trustedCIDRs)(mux),
+							),
+						), 1<<20),
 				),
 			),
 		),

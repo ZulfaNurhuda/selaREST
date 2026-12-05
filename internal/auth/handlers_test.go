@@ -137,3 +137,41 @@ func TestExchangeRejectsUnallowedAudience(t *testing.T) {
 		t.Fatalf("exchange ke aud yang tidak diizinkan: status %d, mau 403", rec.Code)
 	}
 }
+
+func TestLoginBatasPerAkun(t *testing.T) {
+	m, _ := newTestModule(t)
+	m.loginByAcct = httpx.NewLimiter(5) // burst minimum 5
+	body := `{"email":"orang@b.com","password":"salah-salah-1"}`
+	for i := 0; i < 5; i++ {
+		if rec := doJSON(t, m.HandleLogin, "POST", body, nil); rec.Code != http.StatusUnauthorized {
+			t.Fatalf("percobaan %d: status %d, mau 401", i, rec.Code)
+		}
+	}
+	rec := doJSON(t, m.HandleLogin, "POST", body, nil)
+	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") == "" {
+		t.Fatalf("lewat batas: status %d, Retry-After %q", rec.Code, rec.Header().Get("Retry-After"))
+	}
+	// Akun lain tidak ikut terkunci.
+	if rec := doJSON(t, m.HandleLogin, "POST", `{"email":"lain@b.com","password":"salah-salah-1"}`, nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("akun lain: status %d, mau 401", rec.Code)
+	}
+}
+
+func TestLoginSlotPenuhJawab503(t *testing.T) {
+	m, _ := newTestModule(t)
+	old := hashWait
+	hashWait = 20 * time.Millisecond
+	defer func() { hashWait = old }()
+	for i := 0; i < cap(hashSlots); i++ {
+		hashSlots <- struct{}{}
+	}
+	defer func() {
+		for i := 0; i < cap(hashSlots); i++ {
+			<-hashSlots
+		}
+	}()
+	rec := doJSON(t, m.HandleLogin, "POST", `{"email":"tidak@ada.com","password":"apa-saja-1234"}`, nil)
+	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") == "" {
+		t.Fatalf("slot penuh: status %d, Retry-After %q, body %s", rec.Code, rec.Header().Get("Retry-After"), rec.Body)
+	}
+}

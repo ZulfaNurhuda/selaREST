@@ -27,6 +27,8 @@ type Config struct {
 	RateKeyPerMin       int
 	RateUserPerMin      int
 	RateRegisterPerHour int
+	RateLoginPerMin     int // percobaan login per akun per menit
+	MaxInFlight         int // permintaan bersamaan sebelum 503
 	TrustedProxyCIDRs   string
 	LogLevel            string
 	AppTZ               string
@@ -112,10 +114,12 @@ func Load() Config {
 		ExchangeAllow:       envDefault("EXCHANGE_ALLOW", ""),
 		AccessTokenTTL:      mustDurationDefault("ACCESS_TOKEN_TTL", "15m"),
 		RefreshTokenTTL:     mustDurationDefault("REFRESH_TOKEN_TTL", "720h"),
-		RatePublicPerMin:    envIntDefault("RATE_PUBLIC_PER_MIN", 60),
+		RatePublicPerMin:    envIntDefault("RATE_PUBLIC_PER_MIN", 240),
 		RateKeyPerMin:       envIntDefault("RATE_KEY_PER_MIN", 120),
 		RateUserPerMin:      envIntDefault("RATE_USER_PER_MIN", 240),
 		RateRegisterPerHour: envIntDefault("RATE_REGISTER_PER_HOUR", 10),
+		RateLoginPerMin:     envIntDefault("RATE_LOGIN_PER_MIN", 20),
+		MaxInFlight:         envIntDefault("MAX_IN_FLIGHT", 64),
 		TrustedProxyCIDRs:   envDefault("TRUSTED_PROXY_CIDRS", "127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"),
 		LogLevel:            envDefault("LOG_LEVEL", "info"),
 		AppTZ:               envDefault("APP_TZ", "Asia/Jakarta"),

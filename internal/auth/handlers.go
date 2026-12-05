@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -8,7 +9,6 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -32,8 +32,8 @@ type Module struct {
 	refreshTTL     time.Duration
 	exchangeAllow  map[string]map[string]bool // aud -> scope -> boleh
 	trustedIssuers map[string]string          // iss -> jwks_url
-	dummyHashOnce  sync.Once
 	dummyHash      string
+	loginByAcct    *httpx.Limiter // percobaan login per akun, lintas IP
 	deleter        authapi.UserDataDeleter
 	writer         *sql.DB
 	pairwiseSecret []byte
@@ -47,6 +47,7 @@ type Options struct {
 	RefreshTTL     time.Duration
 	ExchangeAllow  string // "aud=scope,scope;aud2=scope3"
 	TrustedIssuers string // JSON {"iss":"jwks_url"}
+	LoginPerMin    int    // percobaan login per akun per menit; 0 berarti 20
 }
 
 // NewModule merakit modul beserta dependensinya.
@@ -62,7 +63,15 @@ func NewModule(writer, reader *sql.DB, keyEncryptionSecret, pairwiseSecret []byt
 		deleter:        deleter,
 		writer:         writer,
 		pairwiseSecret: pairwiseSecret,
+		loginByAcct:    httpx.NewLimiter(cmp.Or(opt.LoginPerMin, 20)),
 	}
+	// Dihitung sekali saat start, sebelum ada lalu lintas, supaya login email tak dikenal
+	// selalu punya pembanding dan tidak pernah gagal karena slot argon2 penuh.
+	dummy, err := HashPassword(context.Background(), "kata-sandi-dummy-untuk-waktu-konstan")
+	if err != nil {
+		return nil, err
+	}
+	m.dummyHash = dummy
 	m.exchangeAllow = parseExchangeAllow(opt.ExchangeAllow)
 	trustedIssuersJSON := opt.TrustedIssuers
 	if trustedIssuersJSON == "" {
@@ -212,7 +221,11 @@ func (m *Module) HandleRegister(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusBadRequest, "invalid_request", "Data tidak valid", d...)
 		return
 	}
-	hash, err := HashPassword(req.Password)
+	hash, err := HashPassword(r.Context(), req.Password)
+	if errors.Is(err, ErrBusy) {
+		writeBusy(w)
+		return
+	}
 	if err != nil {
 		httpx.WriteError(w, http.StatusInternalServerError, "internal", "Gagal memproses kata sandi")
 		return
@@ -245,9 +258,23 @@ func (m *Module) HandleLogin(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusBadRequest, "invalid_request", "Badan permintaan tidak valid")
 		return
 	}
-	u, hash, err := m.repo.FindByEmail(r.Context(), strings.ToLower(req.Email))
+	email := strings.ToLower(strings.TrimSpace(req.Email))
+	if len(email) > 254 || len(req.Password) > 128 {
+		httpx.WriteError(w, http.StatusUnauthorized, "unauthorized", "Email atau kata sandi salah")
+		return
+	}
+	// Batas per akun melengkapi batas per IP: menebak satu akun dari banyak IP tetap tertahan.
+	if !m.loginByAcct.Allow(email) {
+		w.Header().Set("Retry-After", "60")
+		httpx.WriteError(w, http.StatusTooManyRequests, "rate_limited", "Terlalu banyak percobaan masuk, coba lagi nanti")
+		return
+	}
+	u, hash, err := m.repo.FindByEmail(r.Context(), email)
 	if errors.Is(err, ErrNotFound) {
-		VerifyPassword(m.dummyPasswordHash(), req.Password)
+		if _, err := VerifyPassword(r.Context(), m.dummyHash, req.Password); errors.Is(err, ErrBusy) {
+			writeBusy(w)
+			return
+		}
 		httpx.WriteError(w, http.StatusUnauthorized, "unauthorized", "Email atau kata sandi salah")
 		return
 	}
@@ -255,7 +282,12 @@ func (m *Module) HandleLogin(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusInternalServerError, "internal", "Gagal memverifikasi akun")
 		return
 	}
-	if !VerifyPassword(hash, req.Password) {
+	ok, err := VerifyPassword(r.Context(), hash, req.Password)
+	if errors.Is(err, ErrBusy) {
+		writeBusy(w)
+		return
+	}
+	if err != nil || !ok {
 		httpx.WriteError(w, http.StatusUnauthorized, "unauthorized", "Email atau kata sandi salah")
 		return
 	}
@@ -267,11 +299,10 @@ func (m *Module) HandleLogin(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, pair)
 }
 
-func (m *Module) dummyPasswordHash() string {
-	m.dummyHashOnce.Do(func() {
-		m.dummyHash, _ = HashPassword("kata-sandi-dummy-untuk-waktu-konstan")
-	})
-	return m.dummyHash
+// writeBusy menjawab 503 saat slot argon2 penuh: kata sandi belum diperiksa, klien boleh mencoba lagi.
+func writeBusy(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "2")
+	httpx.WriteError(w, http.StatusServiceUnavailable, "busy", "Server sedang sibuk, coba lagi sebentar")
 }
 
 type refreshReq struct {
