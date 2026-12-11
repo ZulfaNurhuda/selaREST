@@ -15,6 +15,7 @@ paths:
       summary: Status service
       security: []
       responses:
+        "429": { $ref: "#/components/responses/RateLimited" }
         "200":
           description: Service sehat
           content:
@@ -142,6 +143,8 @@ paths:
               properties:
                 refresh_token: { type: string }
       responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
         "204": { description: Berhasil logout }
 
   /auth/token/exchange:
@@ -183,6 +186,8 @@ paths:
         - bearer: []
       x-scope: user
       responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
         "200":
           description: Profil
           content:
@@ -199,6 +204,8 @@ paths:
         - bearer: []
       x-scope: user
       responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
         "204": { description: Akun terhapus }
         "503":
           $ref: "#/components/responses/UpstreamUnavailable"
@@ -261,6 +268,8 @@ paths:
       parameters:
         - { name: days, in: query, schema: { type: integer, minimum: 3, maximum: 31, default: 7 } }
       responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
         "200":
           description: Ringkasan tren
           content:
@@ -283,6 +292,7 @@ paths:
       parameters:
         - { name: category, in: query, schema: { type: string } }
       responses:
+        "429": { $ref: "#/components/responses/RateLimited" }
         "200":
           description: Daftar topik
           content:
@@ -317,6 +327,8 @@ paths:
         - bearer: []
       x-scope: user
       responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
         "200":
           description: Daftar rekomendasi
           content:
@@ -361,6 +373,8 @@ paths:
         - bearer: []
       x-scope: user
       responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
         "200":
           description: Daftar progres
           content:
@@ -409,6 +423,8 @@ paths:
       parameters:
         - { name: topic_id, in: query, schema: { type: string } }
       responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
         "200":
           description: Daftar hasil kuis
           content:
@@ -428,6 +444,8 @@ paths:
         - bearer: []
       x-scope: user
       responses:
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
         "200":
           description: Daftar bintang
           content:
