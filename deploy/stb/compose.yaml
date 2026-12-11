@@ -5,7 +5,8 @@ services:
       context: ../..
       args:
         GIT_SHA: ${GIT_SHA:-dev}
-    image: selarest-core:${TAG:-latest}
+    image: selarest-core:${TAG:-arm64}
+    pull_policy: never
     restart: unless-stopped
     env_file: .env
     ports:
