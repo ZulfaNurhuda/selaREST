@@ -166,14 +166,21 @@ func runServe() {
 		os.Exit(1)
 	}
 
+	trustedCIDRs := httpx.ParseCIDRs(cfg.TrustedProxyCIDRs)
 	authMod, err := auth.NewModule(db.Writer, db.Reader, cfg.KeyEncryptionSecret, cfg.PairwiseSecret, domain.Deleter{}, auth.Options{
-		Issuer:         cfg.PublicBaseURL,
-		ServiceID:      cfg.ServiceID,
-		AccessTTL:      cfg.AccessTokenTTL,
-		RefreshTTL:     cfg.RefreshTokenTTL,
-		ExchangeAllow:  cfg.ExchangeAllow,
-		TrustedIssuers: cfg.TrustedIssuersJSON,
-		LoginPerMin:    cfg.RateLoginPerMin,
+		Issuer:                cfg.PublicBaseURL,
+		ServiceID:             cfg.ServiceID,
+		AccessTTL:             cfg.AccessTokenTTL,
+		RefreshTTL:            cfg.RefreshTokenTTL,
+		ExchangeAllow:         cfg.ExchangeAllow,
+		TrustedIssuers:        cfg.TrustedIssuersJSON,
+		LoginPerMin:           cfg.RateLoginPerMin,
+		LoginAcctPerMin:       cfg.RateLoginAcctPerMin,
+		LoginGlobalPerMin:     cfg.RateLoginGlobalPerMin,
+		RegisterPerHour:       cfg.RateRegisterPerHour,
+		RegisterGlobalPerHour: cfg.RateRegisterGlobalPerHour,
+		TrustedProxyCIDRs:     trustedCIDRs,
+		ClientKeySecret:       cfg.ILCoreHMACKey,
 	})
 	if err != nil {
 		slog.Error("inisialisasi modul auth", "err", err)
@@ -192,7 +199,6 @@ func runServe() {
 	registerDomainRoutes(mux, domainMod)
 	registerHealthRoute(mux, db)
 
-	trustedCIDRs := httpx.ParseCIDRs(cfg.TrustedProxyCIDRs)
 	limiterIP := httpx.NewLimiter(cfg.RatePublicPerMin)
 	limiterKey := httpx.NewLimiter(cfg.RateKeyPerMin)
 	limiterUser := httpx.NewLimiter(cfg.RateUserPerMin)

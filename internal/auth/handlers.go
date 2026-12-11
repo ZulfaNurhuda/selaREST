@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -23,47 +24,65 @@ import (
 // authapi.Authenticator, sehingga satu nilai ini bisa diberikan ke middleware
 // Identify tanpa paket lain perlu tahu detail internalnya.
 type Module struct {
-	repo           *Repo
-	keys           *KeyStore
-	extVerifier    *IssuerVerifier
-	issuer         string
-	serviceID      string
-	accessTTL      time.Duration
-	refreshTTL     time.Duration
-	exchangeAllow  map[string]map[string]bool // aud -> scope -> boleh
-	trustedIssuers map[string]string          // iss -> jwks_url
-	dummyHash      string
-	loginByAcct    *httpx.Limiter // percobaan login per akun, lintas IP
-	deleter        authapi.UserDataDeleter
-	writer         *sql.DB
-	pairwiseSecret []byte
+	repo            *Repo
+	keys            *KeyStore
+	extVerifier     *IssuerVerifier
+	issuer          string
+	serviceID       string
+	accessTTL       time.Duration
+	refreshTTL      time.Duration
+	exchangeAllow   map[string]map[string]bool // aud -> scope -> boleh
+	trustedIssuers  map[string]string          // iss -> jwks_url
+	dummyHash       string
+	loginByKey      *httpx.Limiter // percobaan login per kunci klien
+	loginByAcct     *httpx.Limiter // percobaan login per akun dan kunci klien, klien lain tidak ikut terkunci
+	loginGlobal     *httpx.Limiter // langit-langit semua login, melindungi memori argon2
+	registerByKey   *httpx.Limiter // pendaftaran per kunci klien per jam
+	registerGlobal  *httpx.Limiter // langit-langit pendaftaran per jam
+	trustedCIDRs    []netip.Prefix
+	clientKeySecret []byte
+	deleter         authapi.UserDataDeleter
+	writer          *sql.DB
+	pairwiseSecret  []byte
 }
 
 // Options menampung opsi modul auth.
 type Options struct {
-	Issuer         string
-	ServiceID      string
-	AccessTTL      time.Duration
-	RefreshTTL     time.Duration
-	ExchangeAllow  string // "aud=scope,scope;aud2=scope3"
-	TrustedIssuers string // JSON {"iss":"jwks_url"}
-	LoginPerMin    int    // percobaan login per akun per menit; 0 berarti 20
+	Issuer                string
+	ServiceID             string
+	AccessTTL             time.Duration
+	RefreshTTL            time.Duration
+	ExchangeAllow         string // "aud=scope,scope;aud2=scope3"
+	TrustedIssuers        string // JSON {"iss":"jwks_url"}
+	LoginPerMin           int    // percobaan login per kunci klien per menit; 0 berarti 20
+	LoginAcctPerMin       int    // percobaan login per akun dan kunci klien per menit; 0 berarti 20
+	LoginGlobalPerMin     int    // langit-langit login semua klien per menit; 0 berarti 300
+	RegisterPerHour       int    // pendaftaran per kunci klien per jam; 0 berarti 10
+	RegisterGlobalPerHour int    // langit-langit pendaftaran per jam; 0 berarti 120
+	TrustedProxyCIDRs     []netip.Prefix
+	ClientKeySecret       []byte // rahasia HMAC kunci klien dari IL, nil berarti mati
 }
 
 // NewModule merakit modul beserta dependensinya.
 func NewModule(writer, reader *sql.DB, keyEncryptionSecret, pairwiseSecret []byte, deleter authapi.UserDataDeleter, opt Options) (*Module, error) {
 	m := &Module{
-		repo:           NewRepo(writer, reader),
-		keys:           NewKeyStore(writer, keyEncryptionSecret),
-		extVerifier:    NewIssuerVerifier(),
-		issuer:         opt.Issuer,
-		serviceID:      opt.ServiceID,
-		accessTTL:      opt.AccessTTL,
-		refreshTTL:     opt.RefreshTTL,
-		deleter:        deleter,
-		writer:         writer,
-		pairwiseSecret: pairwiseSecret,
-		loginByAcct:    httpx.NewLimiter(cmp.Or(opt.LoginPerMin, 20)),
+		repo:            NewRepo(writer, reader),
+		keys:            NewKeyStore(writer, keyEncryptionSecret),
+		extVerifier:     NewIssuerVerifier(),
+		issuer:          opt.Issuer,
+		serviceID:       opt.ServiceID,
+		accessTTL:       opt.AccessTTL,
+		refreshTTL:      opt.RefreshTTL,
+		deleter:         deleter,
+		writer:          writer,
+		pairwiseSecret:  pairwiseSecret,
+		loginByKey:      httpx.NewLimiter(cmp.Or(opt.LoginPerMin, 20)),
+		loginByAcct:     httpx.NewLimiter(cmp.Or(opt.LoginAcctPerMin, 20)),
+		loginGlobal:     httpx.NewLimiter(cmp.Or(opt.LoginGlobalPerMin, 300)),
+		registerByKey:   httpx.NewLimiterPerHour(cmp.Or(opt.RegisterPerHour, 10)),
+		registerGlobal:  httpx.NewLimiterPerHour(cmp.Or(opt.RegisterGlobalPerHour, 120)),
+		trustedCIDRs:    opt.TrustedProxyCIDRs,
+		clientKeySecret: opt.ClientKeySecret,
 	}
 	// Dihitung sekali saat start, sebelum ada lalu lintas, supaya login email tak dikenal
 	// selalu punya pembanding dan tidak pernah gagal karena slot argon2 penuh.
@@ -210,8 +229,32 @@ func (m *Module) issuePair(ctx context.Context, u User) (tokenPairResp, error) {
 	return resp, nil
 }
 
+// clientKey mengembalikan kunci klien nyata: IP asli dari IL bila tanda tangannya sah,
+// selain itu alamat koneksi atau proksi tepercaya.
+func (m *Module) clientKey(r *http.Request) string {
+	return httpx.ClientIP(r, m.trustedCIDRs, m.clientKeySecret)
+}
+
+// tolakLaju menjawab 429 untuk batas per kunci klien dan batas global.
+func tolakLaju(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "5")
+	httpx.WriteError(w, http.StatusTooManyRequests, "rate_limited", "Terlalu banyak permintaan")
+}
+
+// batasDaftar menjawab 429 bila pendaftaran melewati batas per kunci klien atau batas global per jam.
+func (m *Module) batasDaftar(w http.ResponseWriter, r *http.Request) bool {
+	if m.registerByKey.Allow(m.clientKey(r)) && m.registerGlobal.Allow("*") {
+		return true
+	}
+	tolakLaju(w)
+	return false
+}
+
 // HandleRegister menangani POST /auth/register
 func (m *Module) HandleRegister(w http.ResponseWriter, r *http.Request) {
+	if !m.batasDaftar(w, r) {
+		return
+	}
 	var req registerReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		httpx.WriteError(w, http.StatusBadRequest, "invalid_request", "Badan permintaan tidak valid")
@@ -263,11 +306,25 @@ func (m *Module) HandleLogin(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, http.StatusUnauthorized, "unauthorized", "Email atau kata sandi salah")
 		return
 	}
-	// Batas per akun melengkapi batas per IP: menebak satu akun dari banyak IP tetap tertahan.
-	if !m.loginByAcct.Allow(email) {
+	key := m.clientKey(r)
+	if !m.loginByKey.Allow(key) || !m.loginGlobal.Allow("*") {
+		tolakLaju(w)
+		return
+	}
+	// Jatah GAGAL per pasangan (akun, kunci klien) diperiksa tanpa dikonsumsi dan sebelum argon2,
+	// sehingga kata sandi benar pun ditolak untuk pasangan yang sudah habis.
+	// Percobaan dari klien lain tidak memblok akun korban.
+	// shortcut: serangan terdistribusi lintas banyak kunci klien hanya dibatasi langit-langit global, naikkan dengan verifikasi token atau CAPTCHA bila perlu
+	pasangan := email + "|" + key
+	if m.loginByAcct.Exhausted(pasangan) {
 		w.Header().Set("Retry-After", "60")
 		httpx.WriteError(w, http.StatusTooManyRequests, "rate_limited", "Terlalu banyak percobaan masuk, coba lagi nanti")
 		return
+	}
+	// gagal hanya dipanggil pada kredensial salah: hanya kegagalan yang mengonsumsi jatah pasangan.
+	gagal := func() {
+		_ = m.loginByAcct.Allow(pasangan)
+		httpx.WriteError(w, http.StatusUnauthorized, "unauthorized", "Email atau kata sandi salah")
 	}
 	u, hash, err := m.repo.FindByEmail(r.Context(), email)
 	if errors.Is(err, ErrNotFound) {
@@ -275,7 +332,7 @@ func (m *Module) HandleLogin(w http.ResponseWriter, r *http.Request) {
 			writeBusy(w)
 			return
 		}
-		httpx.WriteError(w, http.StatusUnauthorized, "unauthorized", "Email atau kata sandi salah")
+		gagal()
 		return
 	}
 	if err != nil {
@@ -288,7 +345,7 @@ func (m *Module) HandleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil || !ok {
-		httpx.WriteError(w, http.StatusUnauthorized, "unauthorized", "Email atau kata sandi salah")
+		gagal()
 		return
 	}
 	pair, err := m.issuePair(r.Context(), u)
@@ -402,6 +459,9 @@ type registerClientReq struct {
 
 // HandleRegisterClient menangani POST /clients, pendaftaran API key mandiri tier basic.
 func (m *Module) HandleRegisterClient(w http.ResponseWriter, r *http.Request) {
+	if !m.batasDaftar(w, r) {
+		return
+	}
 	var req registerClientReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		httpx.WriteError(w, http.StatusBadRequest, "invalid_request", "Badan permintaan tidak valid")

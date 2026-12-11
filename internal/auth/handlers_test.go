@@ -140,7 +140,8 @@ func TestExchangeRejectsUnallowedAudience(t *testing.T) {
 
 func TestLoginBatasPerAkun(t *testing.T) {
 	m, _ := newTestModule(t)
-	m.loginByAcct = httpx.NewLimiter(5) // burst minimum 5
+	m.loginByAcct = httpx.NewLimiter(5)   // burst minimum 5
+	m.loginByKey = httpx.NewLimiter(1000) // isolasi: uji ini hanya batas per akun
 	body := `{"email":"orang@b.com","password":"salah-salah-1"}`
 	for i := 0; i < 5; i++ {
 		if rec := doJSON(t, m.HandleLogin, "POST", body, nil); rec.Code != http.StatusUnauthorized {
