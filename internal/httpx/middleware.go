@@ -3,11 +3,13 @@ package httpx
 import (
 	"compress/gzip"
 	"context"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -107,35 +109,102 @@ func AccessLog(next http.Handler) http.Handler {
 	})
 }
 
-type gzipWriter struct {
+// gzipMin adalah ambang badan di atas mana respons baru di-gzip. Di bawahnya overhead gzip tidak sepadan.
+const gzipMin = 1 << 10
+
+var gzipPool = sync.Pool{New: func() any { return gzip.NewWriter(nil) }}
+
+// compressWriter menahan badan sampai ambang gzipMin tercapai atau handler selesai,
+// lalu memutuskan: gzip, atau polos bila badan kecil, status 204 atau 304, atau respons
+// sudah punya Content-Encoding dari handler (misalnya respons proksi yang sudah dikompresi).
+type compressWriter struct {
 	http.ResponseWriter
-	gw *gzip.Writer
+	status int          // kode dari WriteHeader, 0 bila belum ada
+	buf    []byte       // badan yang ditahan sebelum keputusan diambil
+	gw     *gzip.Writer // nil bila respons tidak dikompresi
+	done   bool         // keputusan sudah diambil dan header sudah ditulis
 }
 
-func (g *gzipWriter) Write(b []byte) (int, error) { return g.gw.Write(b) }
-
-// WriteHeader buang Content-Length yang mungkin sudah disiapkan handler di
-// belakangnya untuk badan ASLI: begitu badan itu di-gzip ukurannya berubah,
-// dan Content-Length basi membuat klien menolak responsnya karena tidak
-// cocok dengan jumlah byte yang sebenarnya diterima.
-func (g *gzipWriter) WriteHeader(status int) {
-	g.Header().Del("Content-Length")
-	g.ResponseWriter.WriteHeader(status)
+func (c *compressWriter) WriteHeader(status int) {
+	if !c.done && c.status == 0 {
+		c.status = status
+	}
 }
 
-// Compress mengompresi respons dengan gzip bila klien mendukung. Badan kecil (<1 KiB)
-// tetap polos karena overhead gzip tidak sepadan.
+func (c *compressWriter) Write(b []byte) (int, error) {
+	if c.done {
+		return c.out(b)
+	}
+	c.buf = append(c.buf, b...)
+	if len(c.buf) <= gzipMin {
+		return len(b), nil
+	}
+	c.begin(c.compressible())
+	_, err := c.out(c.buf)
+	c.buf = nil
+	return len(b), err
+}
+
+// compressible mengembalikan true bila respons boleh di-gzip.
+func (c *compressWriter) compressible() bool {
+	status := c.status
+	if status == 0 {
+		status = http.StatusOK
+	}
+	return status != http.StatusNoContent && status != http.StatusNotModified && c.Header().Get("Content-Encoding") == ""
+}
+
+// begin menulis header yang tertahan. Saat dikompresi, Content-Length dibuang karena
+// ukuran badan berubah: Content-Length basi membuat klien menolak responsnya.
+func (c *compressWriter) begin(compress bool) {
+	c.done = true
+	status := c.status
+	if status == 0 {
+		status = http.StatusOK
+	}
+	if compress {
+		c.Header().Del("Content-Length")
+		c.Header().Set("Content-Encoding", "gzip")
+		c.gw = gzipPool.Get().(*gzip.Writer)
+		c.gw.Reset(c.ResponseWriter)
+	}
+	c.ResponseWriter.WriteHeader(status)
+}
+
+func (c *compressWriter) out(b []byte) (int, error) {
+	if c.gw != nil {
+		return c.gw.Write(b)
+	}
+	return c.ResponseWriter.Write(b)
+}
+
+// finish dipanggil sesudah handler selesai: badan yang masih ditahan keluar polos,
+// dan gzip ditutup lalu dikembalikan ke pool.
+func (c *compressWriter) finish() {
+	if !c.done {
+		c.begin(false)
+		_, _ = c.out(c.buf)
+		c.buf = nil
+	}
+	if c.gw != nil {
+		_ = c.gw.Close()
+		c.gw.Reset(io.Discard)
+		gzipPool.Put(c.gw)
+		c.gw = nil
+	}
+}
+
+// Compress mengompresi respons dengan gzip bila klien mendukung dan badan melewati 1 KiB.
 func Compress(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
 			next.ServeHTTP(w, r)
 			return
 		}
-		w.Header().Set("Content-Encoding", "gzip")
 		w.Header().Add("Vary", "Accept-Encoding")
-		gw := gzip.NewWriter(w)
-		defer func() { _ = gw.Close() }()
-		next.ServeHTTP(&gzipWriter{ResponseWriter: w, gw: gw}, r)
+		cw := &compressWriter{ResponseWriter: w}
+		next.ServeHTTP(cw, r)
+		cw.finish()
 	})
 }
 
