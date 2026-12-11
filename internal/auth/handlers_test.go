@@ -160,6 +160,9 @@ func TestLoginBatasPerAkun(t *testing.T) {
 
 func TestLoginSlotPenuhJawab503(t *testing.T) {
 	m, _ := newTestModule(t)
+	if rec := doJSON(t, m.HandleRegister, "POST", `{"email":"ada@b.com","password":"sandisandi1","display_name":"A"}`, nil); rec.Code != http.StatusCreated {
+		t.Fatalf("daftar: status %d", rec.Code)
+	}
 	old := hashWait
 	hashWait = 20 * time.Millisecond
 	defer func() { hashWait = old }()
@@ -171,7 +174,7 @@ func TestLoginSlotPenuhJawab503(t *testing.T) {
 			<-hashSlots
 		}
 	}()
-	rec := doJSON(t, m.HandleLogin, "POST", `{"email":"tidak@ada.com","password":"apa-saja-1234"}`, nil)
+	rec := doJSON(t, m.HandleLogin, "POST", `{"email":"ada@b.com","password":"sandisandi1"}`, nil)
 	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") == "" {
 		t.Fatalf("slot penuh: status %d, Retry-After %q, body %s", rec.Code, rec.Header().Get("Retry-After"), rec.Body)
 	}

@@ -33,12 +33,11 @@ type Module struct {
 	refreshTTL      time.Duration
 	exchangeAllow   map[string]map[string]bool // aud -> scope -> boleh
 	trustedIssuers  map[string]string          // iss -> jwks_url
-	dummyHash       string
-	loginByKey      *httpx.Limiter // percobaan login per kunci klien
-	loginByAcct     *httpx.Limiter // percobaan login per akun dan kunci klien, klien lain tidak ikut terkunci
-	loginGlobal     *httpx.Limiter // langit-langit semua login, melindungi memori argon2
-	registerByKey   *httpx.Limiter // pendaftaran per kunci klien per jam
-	registerGlobal  *httpx.Limiter // langit-langit pendaftaran per jam
+	loginByKey      *httpx.Limiter             // percobaan login per kunci klien
+	loginByAcct     *httpx.Limiter             // percobaan login per akun dan kunci klien, klien lain tidak ikut terkunci
+	loginGlobal     *httpx.Limiter             // langit-langit semua login, melindungi memori argon2
+	registerByKey   *httpx.Limiter             // pendaftaran per kunci klien per jam
+	registerGlobal  *httpx.Limiter             // langit-langit pendaftaran per jam
 	trustedCIDRs    []netip.Prefix
 	clientKeySecret []byte
 	deleter         authapi.UserDataDeleter
@@ -84,13 +83,6 @@ func NewModule(writer, reader *sql.DB, keyEncryptionSecret, pairwiseSecret []byt
 		trustedCIDRs:    opt.TrustedProxyCIDRs,
 		clientKeySecret: opt.ClientKeySecret,
 	}
-	// Dihitung sekali saat start, sebelum ada lalu lintas, supaya login email tak dikenal
-	// selalu punya pembanding dan tidak pernah gagal karena slot argon2 penuh.
-	dummy, err := HashPassword(context.Background(), "kata-sandi-dummy-untuk-waktu-konstan")
-	if err != nil {
-		return nil, err
-	}
-	m.dummyHash = dummy
 	m.exchangeAllow = parseExchangeAllow(opt.ExchangeAllow)
 	trustedIssuersJSON := opt.TrustedIssuers
 	if trustedIssuersJSON == "" {
@@ -292,9 +284,12 @@ func (m *Module) HandleRegister(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusCreated, pair)
 }
 
-// HandleLogin menangani POST /auth/login. Melakukan satu perbandingan argon2 dummy pada email
-// tidak dikenal, supaya waktu respons tidak membedakan "email salah" dari "kata sandi
-// salah" (keduanya dijawab dengan pesan yang sama pula).
+// HandleLogin menangani POST /auth/login. Email tidak dikenal dijawab 401 dengan pesan
+// yang sama tanpa menjalankan argon2.
+// Sengaja menyimpang dari docs/tech/01 bagian 8.4 (yang meminta satu argon2 dummy untuk
+// email tidak dikenal): POST /auth/register sudah menjawab 409 untuk email ganda, jadi
+// keberadaan email memang terbuka. Sesuai permintaan pemilik, penyeragaman dengan
+// exPORTyaks dan kriWHEELS dilakukan dengan menghapus argon2 dummy.
 func (m *Module) HandleLogin(w http.ResponseWriter, r *http.Request) {
 	var req loginReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -328,10 +323,6 @@ func (m *Module) HandleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	u, hash, err := m.repo.FindByEmail(r.Context(), email)
 	if errors.Is(err, ErrNotFound) {
-		if _, err := VerifyPassword(r.Context(), m.dummyHash, req.Password); errors.Is(err, ErrBusy) {
-			writeBusy(w)
-			return
-		}
 		gagal()
 		return
 	}

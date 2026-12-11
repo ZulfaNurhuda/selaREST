@@ -170,3 +170,23 @@ func TestRegisterLangitLangitGlobal(t *testing.T) {
 		t.Fatalf("lewat langit-langit global daftar: status %d, mau 429", rec.Code)
 	}
 }
+
+// Email tidak dikenal tidak menjalankan argon2: dengan semua slot terisi pun jawabannya 401 cepat, bukan 503.
+func TestLoginEmailTidakDikenalTidakMenjalankanArgon2(t *testing.T) {
+	m := modulBerkunciKlien(t)
+	old := hashWait
+	hashWait = 20 * time.Millisecond
+	defer func() { hashWait = old }()
+	for i := 0; i < cap(hashSlots); i++ {
+		hashSlots <- struct{}{}
+	}
+	defer func() {
+		for i := 0; i < cap(hashSlots); i++ {
+			<-hashSlots
+		}
+	}()
+	rec := doJSON(t, m.HandleLogin, "POST", `{"email":"tidak@ada.com","password":"apa-saja-1234"}`, headersKlien("203.0.113.9"))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("email tidak dikenal harus 401 tanpa argon2: status %d, body %s", rec.Code, rec.Body)
+	}
+}
