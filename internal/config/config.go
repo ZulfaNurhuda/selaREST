@@ -19,6 +19,7 @@ type Config struct {
 	DBPath              string
 	KeyEncryptionSecret []byte // 32 byte
 	PairwiseSecret      []byte // 32 byte
+	ILCoreHMACKey       []byte // 32 byte, nil berarti kunci klien bertanda tangan mati
 	TrustedIssuersJSON  string // {"iss":"jwks_url"}
 	ExchangeAllow       string // aud=scope,scope;aud2=...
 	AccessTokenTTL      time.Duration
@@ -100,6 +101,14 @@ func mustBase64Secret32(key string) []byte {
 	return b
 }
 
+// optBase64Secret32 seperti mustBase64Secret32, tetapi kosong berarti fitur dimatikan (nil).
+func optBase64Secret32(key string) []byte {
+	if os.Getenv(key) == "" {
+		return nil
+	}
+	return mustBase64Secret32(key)
+}
+
 // Load membaca konfigurasi dari lingkungan. Berhenti dengan pesan jelas bila wajib-isi hilang.
 func Load() Config {
 	c := Config{
@@ -110,6 +119,7 @@ func Load() Config {
 		DBPath:              envDefault("DB_PATH", "./data/app.db"),
 		KeyEncryptionSecret: mustBase64Secret32("KEY_ENCRYPTION_SECRET"),
 		PairwiseSecret:      mustBase64Secret32("PAIRWISE_SECRET"),
+		ILCoreHMACKey:       optBase64Secret32("IL_CORE_HMAC_KEY"),
 		TrustedIssuersJSON:  envDefault("TRUSTED_ISSUERS", "{}"),
 		ExchangeAllow:       envDefault("EXCHANGE_ALLOW", ""),
 		AccessTokenTTL:      mustDurationDefault("ACCESS_TOKEN_TTL", "15m"),

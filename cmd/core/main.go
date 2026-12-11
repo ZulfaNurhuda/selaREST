@@ -209,7 +209,7 @@ func runServe() {
 					http.MaxBytesHandler(
 						httpx.Compress(
 							httpx.Identify(authMod)(
-								httpx.RateLimit(limiterIP, limiterKey, limiterUser, trustedCIDRs)(mux),
+								httpx.RateLimit(limiterIP, limiterKey, limiterUser, trustedCIDRs, cfg.ILCoreHMACKey)(mux),
 							),
 						), 1<<20),
 				),

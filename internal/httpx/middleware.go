@@ -245,11 +245,15 @@ func RequireUser(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// ClientIP mengambil alamat klien. Header pemalsu-alamat (CF-Connecting-IP,
+// ClientIP mengambil alamat klien. Kunci klien dari IL dipercaya hanya bila tanda
+// tangannya sah (clientKeySecret). Header pemalsu-alamat (CF-Connecting-IP,
 // X-Forwarded-For) hanya dipercaya bila paket ini benar-benar datang dari jaringan
 // proksi tepercaya (trustedCIDRs); jika tidak, siapa pun bisa menulis header itu
 // sendiri untuk melewati pembatasan laju per IP.
-func ClientIP(r *http.Request, trustedCIDRs []netip.Prefix) string {
+func ClientIP(r *http.Request, trustedCIDRs []netip.Prefix, clientKeySecret []byte) string {
+	if key, ok := verifiedClientKey(r, clientKeySecret); ok {
+		return key
+	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
@@ -276,8 +280,8 @@ func ClientIP(r *http.Request, trustedCIDRs []netip.Prefix) string {
 	return host
 }
 
-// RateLimit menegakkan batas laju per IP (anon), per ClientID, atau per UserSub.
-func RateLimit(byIP, byClient, byUser *Limiter, trustedCIDRs []netip.Prefix) func(http.Handler) http.Handler {
+// RateLimit menegakkan batas laju per kunci klien (anon), per ClientID, atau per UserSub.
+func RateLimit(byIP, byClient, byUser *Limiter, trustedCIDRs []netip.Prefix, clientKeySecret []byte) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			p := PrincipalFrom(r.Context())
@@ -289,7 +293,7 @@ func RateLimit(byIP, byClient, byUser *Limiter, trustedCIDRs []netip.Prefix) fun
 			case p.ClientID != "":
 				key, lim = "client:"+p.ClientID, byClient
 			default:
-				key, lim = "ip:"+ClientIP(r, trustedCIDRs), byIP
+				key, lim = "ip:"+ClientIP(r, trustedCIDRs, clientKeySecret), byIP
 			}
 			if !lim.Allow(key) {
 				w.Header().Set("Retry-After", "5")
