@@ -1,6 +1,7 @@
 package httpx
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -19,7 +20,7 @@ const (
 var vektorRahasia = make([]byte, 32)
 
 func permintaanIL(remote, key, sig string) *http.Request {
-	r := httptest.NewRequest(http.MethodGet, "/x", nil)
+	r := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/x", nil)
 	r.RemoteAddr = remote
 	if key != "" {
 		r.Header.Set("X-Client-Key", key)
