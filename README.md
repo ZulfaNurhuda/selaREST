@@ -215,6 +215,6 @@ docker compose -f deploy/stb/compose.yaml up -d --build
 
 | Konteks | Aplikasi + IL | Layanan inti |
 |---|---|---|
-| Health & Wellbeing | [Selaras](https://github.com/ZulfaNurhuda/Selaras) | **selaREST** (repo ini) |
-| Education | [Kriwils](https://github.com/ZulfaNurhuda/Kriwils) | [kriWHEELS](https://github.com/ZulfaNurhuda/kriWHEELS) |
-| Tourism | [ExploreYuk](https://github.com/ZulfaNurhuda/ExploreYuk) | [exPORTyaks](https://github.com/ZulfaNurhuda/exPORTyaks) |
+| Health & Wellbeing | [Selaras](https://github.com/ProSiton/Selaras) | **selaREST** (repo ini) |
+| Education | [Kriwils](https://github.com/ask4gaje/Kriwils) | [kriWHEELS](https://github.com/brenzekk/kriWHEELS) |
+| Tourism | [ExploreYuk](https://github.com/KimoonTheCreator/ExploreYuk) | [exPORTyaks](https://github.com/ag003ng/exPORTyaks) |
