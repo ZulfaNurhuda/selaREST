@@ -3,6 +3,9 @@ package httpx
 import (
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -22,7 +25,59 @@ type ctxKey int
 const (
 	ctxRequestID ctxKey = iota
 	ctxPrincipal
+	ctxReqInfo
 )
+
+type reqInfo struct {
+	Route    string
+	ClientID string
+	SubHash  string
+}
+
+// NoteIdentity mencatat ID klien dan potongan hash sub ke log akses permintaan ini.
+func NoteIdentity(ctx context.Context, clientID, sub string) {
+	info, ok := ctx.Value(ctxReqInfo).(*reqInfo)
+	if !ok {
+		return
+	}
+	info.ClientID = clientID
+	if sub != "" {
+		sum := sha256.Sum256([]byte(sub))
+		info.SubHash = hex.EncodeToString(sum[:])[:8]
+	}
+}
+
+// CaptureRoute membungkus ServeMux agar pola rute yang cocok terekam di log akses
+// walaupun middleware di antara AccessLog dan mux membuat salinan Request lewat WithContext.
+func CaptureRoute(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r)
+		if info, ok := r.Context().Value(ctxReqInfo).(*reqInfo); ok {
+			info.Route = r.Pattern
+		}
+	})
+}
+
+func normalizeRoute(pattern string) string {
+	if pattern == "" {
+		return "unmatched"
+	}
+	if _, rest, ok := strings.Cut(pattern, " "); ok && strings.HasPrefix(rest, "/") {
+		return rest
+	}
+	return pattern
+}
+
+func logLevel(status int) slog.Level {
+	switch {
+	case status >= http.StatusInternalServerError:
+		return slog.LevelError
+	case status >= http.StatusBadRequest:
+		return slog.LevelWarn
+	default:
+		return slog.LevelInfo
+	}
+}
 
 // RequestIDFrom mengambil ID permintaan dari context.
 func RequestIDFrom(ctx context.Context) string {
@@ -54,7 +109,16 @@ func Recover(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if rec := recover(); rec != nil {
-				slog.Error("panic", "err", rec, "request_id", RequestIDFrom(r.Context()), "path", r.URL.Path)
+				reqID := RequestIDFrom(r.Context())
+				if reqID == "" {
+					reqID = w.Header().Get("X-Request-ID")
+				}
+				slog.Error("panic",
+					"request_id", reqID,
+					"method", r.Method,
+					"path", r.URL.Path,
+					"panic", fmt.Sprint(rec),
+				)
 				WriteError(w, http.StatusInternalServerError, "internal", "Terjadi kesalahan pada server")
 			}
 		}()
@@ -80,6 +144,7 @@ func RequestID(next http.Handler) http.Handler {
 type statusRecorder struct {
 	http.ResponseWriter
 	status int
+	bytes  int
 }
 
 func (s *statusRecorder) WriteHeader(code int) {
@@ -87,25 +152,49 @@ func (s *statusRecorder) WriteHeader(code int) {
 	s.ResponseWriter.WriteHeader(code)
 }
 
-// AccessLog mencatat method, pola rute (bukan nilai parameter, untuk menghindari
-// kardinalitas log yang meledak), status, dan durasi tiap permintaan.
+func (s *statusRecorder) Write(b []byte) (int, error) {
+	if s.status == 0 {
+		s.status = http.StatusOK
+	}
+	n, err := s.ResponseWriter.Write(b)
+	s.bytes += n
+	return n, err
+}
+
+func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter }
+
+// AccessLog mencatat satu baris log JSON terstruktur per permintaan tanpa badan atau rahasia.
 func AccessLog(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
-		rec := &statusRecorder{ResponseWriter: w, status: 200}
-		next.ServeHTTP(rec, r)
-		p := PrincipalFrom(r.Context())
+		info := &reqInfo{}
+		ctx := context.WithValue(r.Context(), ctxReqInfo, info)
+		rec := &statusRecorder{ResponseWriter: w}
+		next.ServeHTTP(rec, r.WithContext(ctx))
+		status := rec.status
+		if status == 0 {
+			status = http.StatusOK
+		}
+		route := info.Route
+		if route == "" {
+			route = r.Pattern
+		}
 		attrs := []any{
-			"request_id", RequestIDFrom(r.Context()),
+			"request_id", RequestIDFrom(ctx),
 			"method", r.Method,
-			"path", r.Pattern,
-			"status", rec.status,
+			"route", normalizeRoute(route),
+			"path", r.URL.Path,
+			"status", status,
 			"duration_ms", time.Since(start).Milliseconds(),
+			"bytes_out", rec.bytes,
 		}
-		if p.ClientID != "" {
-			attrs = append(attrs, "client_id", p.ClientID)
+		if info.ClientID != "" {
+			attrs = append(attrs, "client_id", info.ClientID)
 		}
-		slog.Info("request", attrs...)
+		if info.SubHash != "" {
+			attrs = append(attrs, "user_sub_hash", info.SubHash)
+		}
+		slog.Log(ctx, logLevel(status), "request", attrs...)
 	})
 }
 
@@ -225,6 +314,7 @@ func Identify(auth authapi.Authenticator) func(http.Handler) http.Handler {
 				WriteError(w, http.StatusUnauthorized, "unauthorized", "Kredensial tidak valid")
 				return
 			}
+			NoteIdentity(r.Context(), p.ClientID, p.UserSub)
 			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxPrincipal, p)))
 		})
 	}

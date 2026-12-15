@@ -59,7 +59,7 @@ func setupLogger(cfg config.Config) {
 	} else {
 		h = slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: level})
 	}
-	slog.SetDefault(slog.New(h))
+	slog.SetDefault(slog.New(h).With("service", cfg.ServiceID))
 }
 
 func runMigrate() {
@@ -215,7 +215,7 @@ func runServe() {
 					http.MaxBytesHandler(
 						httpx.Compress(
 							httpx.Identify(authMod)(
-								httpx.RateLimit(limiterIP, limiterKey, limiterUser, trustedCIDRs, cfg.ILCoreHMACKey)(mux),
+								httpx.RateLimit(limiterIP, limiterKey, limiterUser, trustedCIDRs, cfg.ILCoreHMACKey)(httpx.CaptureRoute(mux)),
 							),
 						), 1<<20),
 				),
